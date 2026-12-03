@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 
 export type PenjualanItem = {
   name: string;
@@ -28,8 +28,11 @@ export function usePenjualan(intervalMs = 30000, shiftId?: number | 'all' | null
   const [data, setData] = useState<Penjualan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const isPausedRef = useRef(false);
 
   const fetchData = useCallback(async () => {
+    if (isPausedRef.current) return;
     try {
       const params = new URLSearchParams();
       if (shiftId === 'all') {
@@ -37,7 +40,6 @@ export function usePenjualan(intervalMs = 30000, shiftId?: number | 'all' | null
       } else if (typeof shiftId === 'number') {
         params.set('shift_id', String(shiftId));
       }
-      // Default: no param means current active shift (handled by API)
       const res = await fetch(`/api/penjualan?${params.toString()}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json = await res.json();
@@ -55,11 +57,22 @@ export function usePenjualan(intervalMs = 30000, shiftId?: number | 'all' | null
     fetchData();
   }, [fetchData]);
 
+  const pause = useCallback(() => {
+    isPausedRef.current = true;
+  }, []);
+
+  const resume = useCallback(() => {
+    isPausedRef.current = false;
+    fetchData();
+  }, [fetchData]);
+
   useEffect(() => {
     fetchData();
-    const timer = setInterval(fetchData, intervalMs);
-    return () => clearInterval(timer);
+    intervalRef.current = setInterval(fetchData, intervalMs);
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
   }, [fetchData, intervalMs]);
 
-  return { data, loading, error, refresh };
+  return { data, loading, error, refresh, pause, resume };
 }

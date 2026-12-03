@@ -33,6 +33,8 @@ const FormModal = ({
   data,
   id,
   onSuccess,
+  onOpen,
+  onClose,
 }: {
   table:
     | "teacher"
@@ -53,6 +55,8 @@ const FormModal = ({
   data?: any;
   id?: number;
   onSuccess?: () => void;
+  onOpen?: () => void;
+  onClose?: () => void;
 }) => {
   const size = type === "create" ? "w-8 h-8" : "w-7 h-7";
   const bgColor =
@@ -65,6 +69,16 @@ const FormModal = ({
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleOpen = () => {
+    setOpen(true);
+    onOpen?.();
+  };
+
+  const handleClose = () => {
+    setOpen(false);
+    onClose?.();
+  };
 
   const handleDelete = async () => {
     if (!id) return;
@@ -89,6 +103,7 @@ const FormModal = ({
 
   const handleSuccess = () => {
     setOpen(false);
+    onClose?.();
     onSuccess?.();
   };
 
@@ -118,7 +133,7 @@ const FormModal = ({
     <>
       <button
         className={`${size} flex items-center justify-center rounded-full ${bgColor}`}
-        onClick={() => setOpen(true)}
+        onClick={handleOpen}
       >
         <Image src={`/${type}.png`} alt="" width={16} height={16} />
       </button>
@@ -128,7 +143,7 @@ const FormModal = ({
             <Form />
             <div
               className="absolute top-4 right-4 cursor-pointer"
-              onClick={() => setOpen(false)}
+              onClick={handleClose}
             >
               <Image src="/close.png" alt="" width={14} height={14} />
             </div>

@@ -53,7 +53,7 @@ const PenjualanListPage = () => {
   const [showShiftMenu, setShowShiftMenu] = useState(false);
   const [shiftOptions, setShiftOptions] = useState<{ number: number; id: number }[]>([]);
   
-  const { data: penjualanData, loading, error, refresh } = usePenjualan(30000, shiftFilter);
+  const { data: penjualanData, loading, error, refresh, pause, resume } = usePenjualan(30000, shiftFilter);
 
   // Get current active shift on mount
   useEffect(() => {
@@ -167,6 +167,8 @@ const PenjualanListPage = () => {
                   type="update" 
                   data={{ ...item, _expectedUpdatedAt: item.updated_at }} 
                   onSuccess={refresh}
+                  onOpen={pause}
+                  onClose={resume}
                 />
                 <FormModal table="penjualan" type="delete" id={item.id} />
               </>
