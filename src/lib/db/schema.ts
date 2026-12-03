@@ -24,6 +24,7 @@ export async function initDb() {
       type TEXT NOT NULL CHECK (type IN ('stock', 'non-stock')),            -- Tipe stok
       unit TEXT NOT NULL DEFAULT 'pcs',       -- Satuan: pcs, box, pack, kg, liter
       current_qty INTEGER NOT NULL DEFAULT 0, -- Quantity terkini (real-time)
+      initial_qty INTEGER NOT NULL DEFAULT 0, -- Stok awal (buka shift/hari)
       min_qty INTEGER NOT NULL DEFAULT 0,     -- Minimum stok untuk alert
       harga_beli INTEGER DEFAULT 0,           -- Harga beli per unit (opsional)
       harga_jual INTEGER DEFAULT 0,           -- Harga jual per unit (opsional)
@@ -74,7 +75,7 @@ export async function initDb() {
     CREATE TABLE IF NOT EXISTS transaksi_items (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       transaksi_id INTEGER NOT NULL,
-      stock_id INTEGER NOT NULL,              -- FK ke stock.master (untuk konsistensi nama, harga, dll)
+      stock_id INTEGER,                       -- FK ke stock.master (opsional untuk consumable / non-stock)
       item_name TEXT NOT NULL,                -- Nama item snapshot (jika stock berubah nama)
       category TEXT NOT NULL CHECK (category IN ('produk', 'consumable')),
       type TEXT NOT NULL CHECK (type IN ('stock', 'non-stock')),
@@ -162,7 +163,12 @@ export async function initDb() {
       VALUES (
         NEW.stock_id,
         'out',
-        NEW.qty,
+        CASE 
+          WHEN NEW.item_name LIKE '%/12%' THEN NEW.qty * 12
+          WHEN NEW.item_name LIKE '%/6%' THEN NEW.qty * 6
+          WHEN NEW.item_name LIKE '%/3%' THEN NEW.qty * 3
+          ELSE NEW.qty
+        END,
         'transaksi',
         NEW.transaksi_id,
         0,  -- unit_cost akan diisi manual atau via job terpisah

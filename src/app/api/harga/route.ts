@@ -7,10 +7,28 @@ export async function GET() {
     const db = await getDb();
 
     const harga = await db.all(`
-      SELECT * FROM harga WHERE is_active = 1 ORDER BY nama
+      SELECT h.*, s.name as stock_name, s.current_qty as stock_qty, s.type as stock_type
+      FROM harga h
+      LEFT JOIN stock s ON h.stock_id = s.id
+      WHERE h.is_active = 1
+      ORDER BY h.nama
     `);
 
-    return NextResponse.json({ data: harga });
+    // Fetch stock mappings for each harga
+    const hargaWithStocks = await Promise.all(
+      harga.map(async (h) => {
+        const stocks = await db.all(
+          `SELECT hs.*, s.name as stock_name, s.unit as stock_unit, s.current_qty as stock_qty, s.type as stock_type
+           FROM harga_stock hs
+           JOIN stock s ON hs.stock_id = s.id
+           WHERE hs.harga_id = ?`,
+          [h.id]
+        );
+        return { ...h, stocks };
+      })
+    );
+
+    return NextResponse.json({ data: hargaWithStocks });
   } catch (error) {
     console.error('GET /api/harga error:', error);
     return NextResponse.json({ error: 'Failed to fetch price list' }, { status: 500 });
@@ -23,19 +41,33 @@ export async function POST(req: NextRequest) {
     const db = await getDb();
 
     const body = await req.json();
-    const { nama, harga, satuan, isi, tipe } = body;
+    const { nama, harga, satuan, isi, tipe, category, stocks } = body;
 
     if (!nama || harga === undefined || harga === null) {
       return NextResponse.json({ error: 'Missing required fields: nama, harga' }, { status: 400 });
     }
 
     const result = await db.run(
-      `INSERT INTO harga (nama, harga, satuan, isi, tipe)
-       VALUES (?, ?, ?, ?, ?)`,
-      [nama, harga, satuan || 'pcs', isi || 1, tipe || 'stock']
+      `INSERT INTO harga (nama, harga, satuan, isi, tipe, category)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [nama, harga, satuan || 'pcs', isi || 1, tipe || 'stock', category || 'produk']
     );
 
-    return NextResponse.json({ id: result.lastID }, { status: 201 });
+    const newId = result.lastID;
+
+    // Insert stock mappings if provided
+    if (stocks && Array.isArray(stocks)) {
+      for (const stock of stocks) {
+        if (stock.stock_id && stock.qty > 0) {
+          await db.run(
+            "INSERT INTO harga_stock (harga_id, stock_id, qty) VALUES (?, ?, ?)",
+            [newId, stock.stock_id, stock.qty]
+          );
+        }
+      }
+    }
+
+    return NextResponse.json({ id: newId }, { status: 201 });
   } catch (error: unknown) {
     console.error('POST /api/harga error:', error);
     if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
@@ -51,7 +83,7 @@ export async function PATCH(req: NextRequest) {
     const db = await getDb();
 
     const body = await req.json();
-    const { id, nama, harga, satuan, isi, tipe, is_active } = body;
+    const { id, nama, harga, satuan, isi, tipe, stock_id, category, is_active } = body;
 
     if (!id) {
       return NextResponse.json({ error: 'Missing required field: id' }, { status: 400 });
@@ -84,6 +116,14 @@ export async function PATCH(req: NextRequest) {
     if (tipe !== undefined) {
       updates.push('tipe = ?');
       params.push(tipe);
+    }
+    if (stock_id !== undefined) {
+      updates.push('stock_id = ?');
+      params.push(stock_id);
+    }
+    if (category !== undefined) {
+      updates.push('category = ?');
+      params.push(category);
     }
     if (is_active !== undefined) {
       updates.push('is_active = ?');

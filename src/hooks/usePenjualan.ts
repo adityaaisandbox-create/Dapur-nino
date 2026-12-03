@@ -4,8 +4,8 @@ export type PenjualanItem = {
   name: string;
   qty: number;
   unit_price: number;
-  category: string;
-  type: string;
+  isProduk: boolean;
+  stock_id?: number | null;
 };
 
 export type Penjualan = {
@@ -19,18 +19,26 @@ export type Penjualan = {
   total: number;
   photo: string | null;
   status: string;
+  shift_id?: number | null;
   updated_at: string;
   items: PenjualanItem[];
 };
 
-export function usePenjualan(intervalMs = 30000) {
+export function usePenjualan(intervalMs = 30000, shiftId?: number | 'all' | null) {
   const [data, setData] = useState<Penjualan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
-      const res = await fetch('/api/penjualan');
+      const params = new URLSearchParams();
+      if (shiftId === 'all') {
+        params.set('shift_id', 'all');
+      } else if (typeof shiftId === 'number') {
+        params.set('shift_id', String(shiftId));
+      }
+      // Default: no param means current active shift (handled by API)
+      const res = await fetch(`/api/penjualan?${params.toString()}`);
       if (!res.ok) throw new Error('Failed to fetch');
       const json = await res.json();
       setData(json.data || []);
@@ -40,7 +48,7 @@ export function usePenjualan(intervalMs = 30000) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [shiftId]);
 
   const refresh = useCallback(() => {
     setLoading(true);

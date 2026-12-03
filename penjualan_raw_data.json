@@ -1,0 +1,616 @@
+{
+  "transaksi_with_items": [
+    {
+      "id": 77,
+      "invoice_id": "TX-20261203-002",
+      "customer": "Adit",
+      "waktu": "2026-12-03 06:08:03",
+      "phone": "",
+      "address": "Gerai Nino (WIB)",
+      "total": 10000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-03 02:37:14",
+      "updated_at": "2026-12-03 06:08:03",
+      "payment_method": "Cash",
+      "shift_id": 6,
+      "items": [
+        {
+          "id": 160,
+          "stock_id": 34,
+          "item_name": "Dimsum /3",
+          "category": "consumable",
+          "type": "non-stock",
+          "qty": 1,
+          "unit_price": 10000,
+          "subtotal": 10000
+        }
+      ]
+    },
+    {
+      "id": 76,
+      "invoice_id": "TX-20261203-001",
+      "customer": "Browser Test Update",
+      "waktu": "2026-12-03 02:38:28",
+      "phone": "",
+      "address": "Gerai Nino (WIB)",
+      "total": 10000,
+      "photo": null,
+      "status": "pending",
+      "created_at": "2026-12-03 00:24:44",
+      "updated_at": "2026-12-03 02:38:28",
+      "payment_method": "QRIS",
+      "shift_id": 6,
+      "items": [
+        {
+          "id": 155,
+          "stock_id": 5,
+          "item_name": "Dimsum /3",
+          "category": "consumable",
+          "type": "non-stock",
+          "qty": 1,
+          "unit_price": 10000,
+          "subtotal": 10000
+        }
+      ]
+    },
+    {
+      "id": 75,
+      "invoice_id": "TX-20261202-013",
+      "customer": "Test Update",
+      "waktu": "2026-12-02 22:24:32",
+      "phone": "-",
+      "address": "Gerai Nino",
+      "total": 25000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:24:32",
+      "updated_at": "2026-12-03 00:27:13",
+      "payment_method": "QRIS",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 148,
+          "stock_id": 33,
+          "item_name": "Donat toping",
+          "category": "produk",
+          "type": "stock",
+          "qty": 5,
+          "unit_price": 5000,
+          "subtotal": 25000
+        },
+        {
+          "id": 149,
+          "stock_id": 39,
+          "item_name": "Rice Cup",
+          "category": "consumable",
+          "type": "non-stock",
+          "qty": 2,
+          "unit_price": 1000,
+          "subtotal": 2000
+        }
+      ]
+    },
+    {
+      "id": 74,
+      "invoice_id": "TX-20261202-012",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:23:58",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 15000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:23:58",
+      "updated_at": "2026-12-02 15:23:58",
+      "payment_method": "Cash",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 138,
+          "stock_id": 33,
+          "item_name": "Donat toping",
+          "category": "produk",
+          "type": "stock",
+          "qty": 3,
+          "unit_price": 5000,
+          "subtotal": 15000
+        },
+        {
+          "id": 139,
+          "stock_id": 38,
+          "item_name": "Styrofoam",
+          "category": "consumable",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 0,
+          "subtotal": 0
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "invoice_id": "TX-20261202-011",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:23:22",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 10000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:23:21",
+      "updated_at": "2026-12-02 15:23:21",
+      "payment_method": "QRIS",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 137,
+          "stock_id": 34,
+          "item_name": "Dimsum /3",
+          "category": "produk",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 10000,
+          "subtotal": 10000
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "invoice_id": "TX-20261202-010",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:23:04",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 9000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:23:04",
+      "updated_at": "2026-12-02 15:23:04",
+      "payment_method": "QRIS",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 136,
+          "stock_id": 33,
+          "item_name": "Donat polos/gula",
+          "category": "produk",
+          "type": "stock",
+          "qty": 3,
+          "unit_price": 3000,
+          "subtotal": 9000
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "invoice_id": "TX-20261202-009",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:22:51",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 10000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:22:51",
+      "updated_at": "2026-12-02 15:22:51",
+      "payment_method": "QRIS",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 135,
+          "stock_id": 34,
+          "item_name": "Dimsum /3",
+          "category": "produk",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 10000,
+          "subtotal": 10000
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "invoice_id": "TX-20261202-008",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:21:55",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 6000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:21:54",
+      "updated_at": "2026-12-02 15:21:54",
+      "payment_method": "Cash",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 134,
+          "stock_id": 33,
+          "item_name": "Donat polos/gula",
+          "category": "produk",
+          "type": "stock",
+          "qty": 2,
+          "unit_price": 3000,
+          "subtotal": 6000
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "invoice_id": "TX-20261202-007",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:13:13",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 10000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:21:30",
+      "updated_at": "2026-12-02 22:13:14",
+      "payment_method": "QRIS",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 132,
+          "stock_id": 0,
+          "item_name": "Nasi Tim",
+          "category": "produk",
+          "type": "non-stock",
+          "qty": 1,
+          "unit_price": 10000,
+          "subtotal": 10000
+        },
+        {
+          "id": 133,
+          "stock_id": 39,
+          "item_name": "Rice Cup",
+          "category": "consumable",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 0,
+          "subtotal": 0
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "invoice_id": "TX-20261202-006",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:21:04",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 10000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:21:04",
+      "updated_at": "2026-12-02 15:21:04",
+      "payment_method": "Cash",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 131,
+          "stock_id": 0,
+          "item_name": "Nasi Tim",
+          "category": "produk",
+          "type": "non-stock",
+          "qty": 1,
+          "unit_price": 10000,
+          "subtotal": 10000
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "invoice_id": "TX-20261202-005",
+      "customer": "Adit",
+      "waktu": "2026-12-02 15:19:25",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 23000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:18:58",
+      "updated_at": "2026-12-02 15:19:25",
+      "payment_method": "QRIS",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 129,
+          "stock_id": 33,
+          "item_name": "Donat toping /6",
+          "category": "produk",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 23000,
+          "subtotal": 23000
+        },
+        {
+          "id": 130,
+          "stock_id": 36,
+          "item_name": "Dus besar",
+          "category": "consumable",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 0,
+          "subtotal": 0
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "invoice_id": "TX-20261202-004",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:18:35",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 10000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:18:34",
+      "updated_at": "2026-12-02 15:18:34",
+      "payment_method": "Cash",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 127,
+          "stock_id": 0,
+          "item_name": "Nasi Tim",
+          "category": "produk",
+          "type": "non-stock",
+          "qty": 1,
+          "unit_price": 10000,
+          "subtotal": 10000
+        },
+        {
+          "id": 128,
+          "stock_id": 39,
+          "item_name": "Rice Cup",
+          "category": "consumable",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 0,
+          "subtotal": 0
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "invoice_id": "TX-20261202-003",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:18:08",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 10000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:18:08",
+      "updated_at": "2026-12-02 15:18:08",
+      "payment_method": "Cash",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 125,
+          "stock_id": 33,
+          "item_name": "Donat toping",
+          "category": "produk",
+          "type": "stock",
+          "qty": 2,
+          "unit_price": 5000,
+          "subtotal": 10000
+        },
+        {
+          "id": 126,
+          "stock_id": 39,
+          "item_name": "Rice Cup",
+          "category": "consumable",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 0,
+          "subtotal": 0
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "invoice_id": "TX-20261202-002",
+      "customer": "Adit",
+      "waktu": "2026-12-02 22:21:45",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 30000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:16:03",
+      "updated_at": "2026-12-02 22:21:47",
+      "payment_method": "Cash",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 123,
+          "stock_id": 34,
+          "item_name": "Dimsum /3",
+          "category": "produk",
+          "type": "stock",
+          "qty": 3,
+          "unit_price": 10000,
+          "subtotal": 30000
+        },
+        {
+          "id": 124,
+          "stock_id": 39,
+          "item_name": "Rice Cup",
+          "category": "consumable",
+          "type": "stock",
+          "qty": 3,
+          "unit_price": 0,
+          "subtotal": 0
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "invoice_id": "TX-20261202-001",
+      "customer": "Adit",
+      "waktu": "2026-12-02 15:16:27",
+      "phone": "-",
+      "address": "Gerai Nino (WIB)",
+      "total": 33000,
+      "photo": null,
+      "status": "completed",
+      "created_at": "2026-12-02 15:13:30",
+      "updated_at": "2026-12-02 15:16:27",
+      "payment_method": "QRIS",
+      "shift_id": 5,
+      "items": [
+        {
+          "id": 119,
+          "stock_id": 33,
+          "item_name": "Donat toping /6",
+          "category": "produk",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 23000,
+          "subtotal": 23000
+        },
+        {
+          "id": 120,
+          "stock_id": 0,
+          "item_name": "Nasi Tim",
+          "category": "produk",
+          "type": "non-stock",
+          "qty": 1,
+          "unit_price": 10000,
+          "subtotal": 10000
+        },
+        {
+          "id": 121,
+          "stock_id": 36,
+          "item_name": "Dus besar",
+          "category": "consumable",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 0,
+          "subtotal": 0
+        },
+        {
+          "id": 122,
+          "stock_id": 39,
+          "item_name": "Rice Cup",
+          "category": "consumable",
+          "type": "stock",
+          "qty": 1,
+          "unit_price": 0,
+          "subtotal": 0
+        }
+      ]
+    }
+  ],
+  "stock_master": [
+    {
+      "id": 33,
+      "name": "Donat",
+      "category": "produk",
+      "type": "stock",
+      "unit": "pcs",
+      "current_qty": 25,
+      "initial_qty": 60,
+      "min_qty": 10,
+      "harga_beli": 0,
+      "harga_jual": 0,
+      "is_active": 1,
+      "created_at": "2026-12-02 15:11:56",
+      "updated_at": "2026-12-03 01:56:59"
+    },
+    {
+      "id": 34,
+      "name": "Dimsum",
+      "category": "produk",
+      "type": "stock",
+      "unit": "pcs",
+      "current_qty": 12,
+      "initial_qty": 22,
+      "min_qty": 5,
+      "harga_beli": 0,
+      "harga_jual": 0,
+      "is_active": 1,
+      "created_at": "2026-12-02 15:11:56",
+      "updated_at": "2026-12-03 06:08:05"
+    },
+    {
+      "id": 35,
+      "name": "Nasi Tim",
+      "category": "produk",
+      "type": "non-stock",
+      "unit": "pcs",
+      "current_qty": 0,
+      "initial_qty": 0,
+      "min_qty": 0,
+      "harga_beli": 0,
+      "harga_jual": 0,
+      "is_active": 1,
+      "created_at": "2026-12-02 15:11:56",
+      "updated_at": "2026-12-02 15:11:56"
+    },
+    {
+      "id": 36,
+      "name": "Dus besar",
+      "category": "consumable",
+      "type": "stock",
+      "unit": "pcs",
+      "current_qty": 9,
+      "initial_qty": 11,
+      "min_qty": 20,
+      "harga_beli": 0,
+      "harga_jual": 0,
+      "is_active": 1,
+      "created_at": "2026-12-02 15:11:56",
+      "updated_at": "2026-12-02 15:18:58"
+    },
+    {
+      "id": 37,
+      "name": "Dus kecil",
+      "category": "consumable",
+      "type": "stock",
+      "unit": "pcs",
+      "current_qty": 4,
+      "initial_qty": 13,
+      "min_qty": 20,
+      "harga_beli": 0,
+      "harga_jual": 0,
+      "is_active": 1,
+      "created_at": "2026-12-02 15:11:56",
+      "updated_at": "2026-12-03 00:24:44"
+    },
+    {
+      "id": 38,
+      "name": "Styrofoam",
+      "category": "consumable",
+      "type": "stock",
+      "unit": "pcs",
+      "current_qty": 9,
+      "initial_qty": 10,
+      "min_qty": 15,
+      "harga_beli": 0,
+      "harga_jual": 0,
+      "is_active": 1,
+      "created_at": "2026-12-02 15:11:56",
+      "updated_at": "2026-12-02 15:23:58"
+    },
+    {
+      "id": 39,
+      "name": "Rice Cup",
+      "category": "consumable",
+      "type": "stock",
+      "unit": "pcs",
+      "current_qty": 1,
+      "initial_qty": 7,
+      "min_qty": 10,
+      "harga_beli": 0,
+      "harga_jual": 0,
+      "is_active": 1,
+      "created_at": "2026-12-02 15:11:56",
+      "updated_at": "2026-12-03 02:37:14"
+    }
+  ]
+}

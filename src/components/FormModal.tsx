@@ -5,10 +5,6 @@ import Image from "next/image";
 import { useState } from "react";
 
 // USE LAZY LOADING
-
-// import TeacherForm from "./forms/TeacherForm";
-// import StudentForm from "./forms/StudentForm";
-
 const TeacherForm = dynamic(() => import("./forms/TeacherForm"), {
   loading: () => <h1>Loading...</h1>,
 });
@@ -18,13 +14,17 @@ const StudentForm = dynamic(() => import("./forms/StudentForm"), {
 const PenjualanForm = dynamic(() => import("./forms/PenjualanForm"), {
   loading: () => <h1>Loading...</h1>,
 });
+const HargaForm = dynamic(() => import("./forms/HargaForm"), {
+  loading: () => <h1>Loading...</h1>,
+});
 
 const forms: {
   [key: string]: (type: "create" | "update", data?: any, onSuccess?: () => void) => JSX.Element;
 } = {
   teacher: (type, data) => <TeacherForm type={type} data={data} />,
   student: (type, data) => <StudentForm type={type} data={data} />,
-  penjualan: (type, data) => <PenjualanForm type={type} data={data} />,
+  penjualan: (type, data, onSuccess) => <PenjualanForm type={type} data={data} onSuccess={onSuccess} />,
+  harga: (type, data, onSuccess) => <HargaForm type={type} data={data} onSuccess={onSuccess} />,
 };
 
 const FormModal = ({
@@ -47,7 +47,8 @@ const FormModal = ({
     | "attendance"
     | "event"
     | "announcement"
-    | "penjualan";
+    | "penjualan"
+    | "harga";
   type: "create" | "update" | "delete";
   data?: any;
   id?: number;
@@ -62,19 +63,52 @@ const FormModal = ({
       : "bg-lamaPurple";
 
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleDelete = async () => {
+    if (!id) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/${table}/${id}`, {
+        method: "DELETE",
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to delete");
+      }
+      setOpen(false);
+      onSuccess?.();
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleSuccess = () => {
+    setOpen(false);
+    onSuccess?.();
+  };
 
   const Form = () => {
     return type === "delete" && id ? (
-      <form action="" className="p-4 flex flex-col gap-4">
+      <form onSubmit={(e) => { e.preventDefault(); handleDelete(); }} className="p-4 flex flex-col gap-4">
         <span className="text-center font-medium">
           All data will be lost. Are you sure you want to delete this {table}?
         </span>
-        <button className="bg-red-700 text-white py-2 px-4 rounded-md border-none w-max self-center">
-          Delete
+        {error && <div className="text-red-600 text-sm text-center">{error}</div>}
+        <button
+          type="submit"
+          disabled={deleting}
+          className="bg-red-700 text-white py-2 px-4 rounded-md border-none w-max self-center disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {deleting ? "Deleting..." : "Delete"}
         </button>
       </form>
     ) : type === "create" || type === "update" ? (
-      forms[table](type, data, onSuccess)
+      forms[table](type, data, handleSuccess)
     ) : (
       "Form not found!"
     );

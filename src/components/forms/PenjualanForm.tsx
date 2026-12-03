@@ -6,10 +6,19 @@ import Image from "next/image";
 interface PenjualanItem {
   stock_id?: number;
   name: string;
-  category: string;
-  type: "stock" | "non-stock";
+  isProduk: boolean; // true = produk (has stock), false = consumable (no stock)
   qty: number;
   unit_price: number;
+}
+
+interface ProductOption {
+  id: number;
+  name: string;
+  isProduk: boolean; // true if from stock API (has current_qty)
+  unit_price: number;
+  current_qty?: number;
+  isi?: number;
+  stock_id?: number;
 }
 
 interface PenjualanFormProps {
@@ -37,20 +46,91 @@ type PaymentMethod = typeof PAYMENT_METHODS[number];
 
 export default function PenjualanForm({ type, data, onSuccess }: PenjualanFormProps) {
   const [customer, setCustomer] = useState(data?.customer || "");
-  const [phone, setPhone] = useState(data?.phone || "");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>((data?.payment_method as PaymentMethod) || "Cash");
   const [address, setAddress] = useState(data?.address || "");
-  const [photo, setPhoto] = useState(data?.photo || "");
   const [status, setStatus] = useState(data?.status || "completed");
-  const [items, setItems] = useState<PenjualanItem[]>(data?.items || [{ name: "", category: "produk", type: "stock", qty: 1, unit_price: 0 }]);
+  const [items, setItems] = useState<PenjualanItem[]>(data?.items || [{ name: "", isProduk: true, qty: 1, unit_price: 0 }]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [products, setProducts] = useState<ProductOption[]>([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [showJsonPreview, setShowJsonPreview] = useState(false);
+  const [previewPayload, setPreviewPayload] = useState<any>(null);
 
   // For update: include _expectedUpdatedAt for concurrency check
   const expectedUpdatedAt = data?._expectedUpdatedAt;
 
+  // Fetch products from stock and harga
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        const stockRes = await fetch("/api/stock");
+        const stockJson = await stockRes.json();
+        const stockItems = (stockJson.data || []).map((s: any) => ({
+          id: s.id,
+          name: s.name,
+          isProduk: true, // All items from stock table with stock_id should track stock
+          unit_price: s.harga_jual || 0,
+          current_qty: s.current_qty,
+        }));
+
+        const hargaRes = await fetch("/api/harga");
+        const hargaJson = await hargaRes.json();
+        const hargaItems = (hargaJson.data || []).map((h: any) => {
+          const isDonat = h.nama.toLowerCase().includes('donat');
+          return {
+            id: h.id,
+            name: h.nama,
+            isProduk: isDonat, // Donat variants are produk
+            unit_price: h.harga,
+            current_qty: undefined,
+            isi: h.isi,
+          };
+        });
+
+        // Combine stock items and harga items so everything appears in dropdown
+        const merged = [];
+        
+        // First add all stock items
+        for (const s of (stockJson.data || [])) {
+          merged.push({
+            id: s.id,
+            name: s.name,
+            isProduk: s.type === 'stock',
+            unit_price: s.harga_jual || 0,
+            current_qty: s.current_qty,
+            stock_id: s.id,
+          });
+        }
+
+        // Then add harga items (variants like Donat /6, /12, Dimsum /3, Nasi Tim, etc.)
+        for (const h of (hargaJson.data || [])) {
+          const stockName = h.nama.split(' /')[0].split(' ')[0].toLowerCase();
+          const matchingStock = (stockJson.data || []).find((s: any) => s.name.toLowerCase().includes(stockName));
+          
+          merged.push({
+            id: h.id + 1000, // offset id to avoid collision
+            name: h.nama,
+            isProduk: h.tipe === 'stock',
+            unit_price: h.harga,
+            current_qty: matchingStock ? matchingStock.current_qty : undefined,
+            stock_id: matchingStock ? matchingStock.id : undefined,
+            isi: h.isi,
+          });
+        }
+
+        setProducts(merged);
+      } catch (err) {
+        console.error("Failed to fetch products:", err);
+      } finally {
+        setProductsLoading(false);
+      }
+    };
+    fetchProducts();
+  }, []);
+
   const addItem = () => {
-    setItems([...items, { name: "", category: "produk", type: "stock", qty: 1, unit_price: 0 }]);
+    setItems([...items, { name: "", isProduk: true, qty: 1, unit_price: 0 }]);
   };
 
   const removeItem = (index: number) => {
@@ -63,6 +143,21 @@ export default function PenjualanForm({ type, data, onSuccess }: PenjualanFormPr
     setItems(newItems);
   };
 
+  const handleProductSelect = (index: number, productName: string) => {
+    const product = products.find(p => p.name === productName);
+    if (product) {
+      const newItems = [...items];
+      newItems[index] = {
+        ...newItems[index],
+        name: product.name,
+        isProduk: product.isProduk,
+        unit_price: product.unit_price || 0,
+        stock_id: product.stock_id,
+      };
+      setItems(newItems);
+    }
+  };
+
   const calculateTotal = () => {
     return items.reduce((sum, item) => sum + item.qty * item.unit_price, 0);
   };
@@ -72,15 +167,14 @@ export default function PenjualanForm({ type, data, onSuccess }: PenjualanFormPr
     setError(null);
     setSubmitting(true);
 
-    // Validate
-    const validItems = items.filter(item => item.name && item.qty > 0 && item.unit_price > 0);
+    const validItems = items.filter(item => item.name && item.qty > 0 && item.unit_price >= 0);
     if (validItems.length === 0) {
       setError("Minimal 1 produk harus diisi");
       setSubmitting(false);
       return;
     }
-    if (!customer || !phone || !address) {
-      setError("Customer, Phone, dan Alamat wajib diisi");
+    if (!customer || !address) {
+      setError("Customer dan Alamat wajib diisi");
       setSubmitting(false);
       return;
     }
@@ -92,16 +186,13 @@ export default function PenjualanForm({ type, data, onSuccess }: PenjualanFormPr
       invoiceId,
       customer,
       waktu: new Date().toISOString().slice(0, 19).replace("T", " "),
-      phone,
       payment_method: paymentMethod,
       address,
       total,
-      photo: photo || null,
       items: validItems.map(item => ({
         stock_id: item.stock_id || null,
         name: item.name,
-        category: item.category,
-        type: item.type,
+        isProduk: item.isProduk,
         qty: item.qty,
         unit_price: item.unit_price,
       })),
@@ -115,25 +206,35 @@ export default function PenjualanForm({ type, data, onSuccess }: PenjualanFormPr
       }
     }
 
+    // Show JSON preview modal instead of alert
+    setPreviewPayload(payload);
+    setShowJsonPreview(true);
+    setSubmitting(false);
+  };
+
+  const confirmSubmit = async () => {
+    if (!previewPayload) return;
+    setShowJsonPreview(false);
+    setSubmitting(true);
+    setError(null);
+
     try {
       const url = type === "create" ? "/api/penjualan" : `/api/penjualan/${data!.id}`;
       const method = type === "create" ? "POST" : "PATCH";
-      
+
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(previewPayload),
       });
 
       const result = await res.json();
-      
+
       if (!res.ok) {
         if (res.status === 409 && result.error === "CONFLICT") {
           setError(result.message || "Data sudah diubah oleh user lain. Refresh dan coba lagi.");
-          // Optionally update form with server data
           if (result.serverData) {
             setCustomer(result.serverData.customer);
-            setPhone(result.serverData.phone);
             setPaymentMethod(result.serverData.payment_method as PaymentMethod);
             setAddress(result.serverData.address);
             setStatus(result.serverData.status);
@@ -171,17 +272,6 @@ export default function PenjualanForm({ type, data, onSuccess }: PenjualanFormPr
           type="text"
           value={customer}
           onChange={(e) => setCustomer(e.target.value)}
-          className="border border-gray-300 rounded px-3 py-2"
-          required
-        />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <label className="text-sm font-medium">Phone / Kontak</label>
-        <input
-          type="text"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
           className="border border-gray-300 rounded px-3 py-2"
           required
         />
@@ -230,83 +320,73 @@ export default function PenjualanForm({ type, data, onSuccess }: PenjualanFormPr
           </button>
         </div>
         {items.map((item, index) => (
-          <div key={index} className="grid grid-cols-12 gap-2 mb-2 p-2 bg-gray-50 rounded">
-            <div className="col-span-12 md:col-span-4">
-              <input
-                type="text"
-                placeholder="Nama Produk"
-                value={item.name}
-                onChange={(e) => updateItem(index, "name", e.target.value)}
-                className="border border-gray-300 rounded px-2 py-1 w-full text-sm"
-              />
-            </div>
-            <div className="col-span-12 md:col-span-2">
-              <select
-                value={item.category}
-                onChange={(e) => updateItem(index, "category", e.target.value)}
-                className="border border-gray-300 rounded px-2 py-1 w-full text-sm"
+          <div key={index} className="flex flex-col gap-2 mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex-1 min-w-[180px] pr-8">
+                {productsLoading ? (
+                  <select
+                    disabled
+                    className="border border-gray-300 rounded px-2 py-1.5 w-full text-sm bg-gray-100"
+                  >
+                    <option>Memuat produk...</option>
+                  </select>
+                ) : (
+                  <select
+                    value={item.name}
+                    onChange={(e) => handleProductSelect(index, e.target.value)}
+                    className="border border-gray-300 rounded px-2 py-1.5 w-full text-sm bg-white pr-8"
+                    required
+                  >
+                    <option value="">Pilih Produk</option>
+                    {products.map(p => (
+                      <option key={p.name} value={p.name}>
+                        {p.name} {p.current_qty !== undefined ? `(Stok: ${p.current_qty})` : (p.isi && p.isi > 1 ? `(Paket: ${p.isi} pcs)` : '')} — Rp {p.unit_price.toLocaleString()}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <span 
+                className={`inline-flex items-center px-2 py-1 text-xs font-medium rounded cursor-pointer hover:opacity-80 ${item.isProduk ? "bg-green-100 text-green-700" : "bg-blue-100 text-blue-700"}`}
+                onClick={() => updateItem(index, "isProduk", !item.isProduk)}
+                title="Klik untuk ganti Produk/Consumable"
               >
-                <option value="produk">Produk</option>
-                <option value="jasa">Jasa</option>
-                <option value="lainnya">Lainnya</option>
-              </select>
-            </div>
-            <div className="col-span-12 md:col-span-2">
-              <select
-                value={item.type}
-                onChange={(e) => updateItem(index, "type", e.target.value as "stock" | "non-stock")}
-                className="border border-gray-300 rounded px-2 py-1 w-full text-sm"
-              >
-                <option value="stock">Stock</option>
-                <option value="non-stock">Non-Stock</option>
-              </select>
-            </div>
-            <div className="col-span-12 md:col-span-2">
+                {item.isProduk ? "Produk" : "Consumable"}
+              </span>
               <input
                 type="number"
                 min="1"
                 placeholder="Qty"
                 value={item.qty}
                 onChange={(e) => updateItem(index, "qty", parseInt(e.target.value) || 0)}
-                className="border border-gray-300 rounded px-2 py-1 w-full text-sm"
+                className="border border-gray-300 rounded px-2 py-1 text-sm w-[70px]"
               />
-            </div>
-            <div className="col-span-12 md:col-span-2">
               <input
                 type="number"
                 min="0"
                 placeholder="Harga"
                 value={item.unit_price}
                 onChange={(e) => updateItem(index, "unit_price", parseInt(e.target.value) || 0)}
-                className="border border-gray-300 rounded px-2 py-1 w-full text-sm"
+                className="border border-gray-300 rounded px-2 py-1 text-sm w-[100px]"
               />
+              <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">
+                Subtotal: Rp {(item.qty * item.unit_price).toLocaleString()}
+              </span>
+              <button
+                type="button"
+                onClick={() => removeItem(index)}
+                className="text-red-500 hover:text-red-700 text-lg font-bold leading-none p-1 ml-1 shrink-0"
+                title="Hapus item"
+                aria-label="Hapus item"
+              >
+                ✕
+              </button>
             </div>
-            {items.length > 1 && (
-              <div className="col-span-12 md:col-span-1 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => removeItem(index)}
-                  className="text-red-500 hover:underline text-sm"
-                >
-                  Hapus
-                </button>
-              </div>
-            )}
           </div>
         ))}
         <div className="text-right font-medium text-lg">
           Total: Rp {calculateTotal().toLocaleString()}
         </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <label className="text-sm font-medium">Foto (URL)</label>
-        <input
-          type="url"
-          value={photo}
-          onChange={(e) => setPhoto(e.target.value)}
-          className="border border-gray-300 rounded px-3 py-2"
-        />
       </div>
 
       <div className="flex justify-end gap-2 pt-2">
@@ -326,6 +406,35 @@ export default function PenjualanForm({ type, data, onSuccess }: PenjualanFormPr
           {submitting ? "Menyimpan..." : type === "create" ? "Simpan" : "Update"}
         </button>
       </div>
+
+      {showJsonPreview && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-white rounded-2xl p-6 max-h-[85vh] overflow-auto shadow-2xl">
+            <h2 className="text-lg font-bold mb-3">Preview Data Transaksi (JSON)</h2>
+            <p className="text-xs text-gray-500 mb-4">Periksa data berikut sebelum dikirim ke server:</p>
+            <div className="bg-gray-50 rounded-xl p-4 font-mono text-xs text-gray-800 overflow-auto max-h-[50vh] border border-gray-200">
+              <pre>{JSON.stringify(previewPayload, null, 2)}</pre>
+            </div>
+            <div className="flex gap-2 mt-5">
+              <button
+                type="button"
+                onClick={() => setShowJsonPreview(false)}
+                className="flex-1 min-h-11 rounded-xl border border-gray-300 font-semibold text-gray-700 bg-white hover:bg-gray-50"
+              >
+                Batal / Edit Lagi
+              </button>
+              <button
+                type="button"
+                onClick={confirmSubmit}
+                disabled={submitting}
+                className="flex-1 min-h-11 rounded-xl bg-lamaYellow text-white font-bold disabled:opacity-50"
+              >
+                {submitting ? "Mengirim..." : "Kirim / Simpan"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

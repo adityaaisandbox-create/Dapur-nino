@@ -9,7 +9,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     const { id } = params;
     const transaksi = await db.all(`
       SELECT t.*, 
-        GROUP_CONCAT(ti.item_name || ':' || ti.qty || ':' || ti.unit_price || ':' || ti.category || ':' || ti.type) as items_list
+        GROUP_CONCAT(ti.item_name || ':' || ti.qty || ':' || ti.unit_price || ':' || ti.category || ':' || ti.type || ':' || COALESCE(ti.stock_id, '')) as items_list
       FROM transaksi t
       LEFT JOIN transaksi_items ti ON t.id = ti.transaksi_id
       WHERE t.id = ?
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
     const result = transaksi.map((t: any) => ({
       id: t.id,
-      invoice_id: t.invoice_id,
+      invoiceId: t.invoice_id,
       customer: t.customer,
       waktu: t.waktu,
       phone: t.phone,
@@ -29,8 +29,15 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       status: t.status,
       updated_at: t.updated_at,
       items: t.items_list ? t.items_list.split(',').map((s: string) => {
-        const [name, qty, price, category, type] = s.split(':');
-        return { name, qty: parseInt(qty), unit_price: parseInt(price), category, type };
+        const parts = s.split(':');
+        const name = parts[0];
+        const qty = parseInt(parts[1]);
+        const price = parseInt(parts[2]);
+        const category = parts[3];
+        const type = parts[4];
+        const stock_id = parts[5] ? parseInt(parts[5]) : null;
+        const isProduk = category === 'produk';
+        return { name, qty, unit_price: price, isProduk, stock_id };
       }) : [],
     }));
 
@@ -49,8 +56,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { invoiceId, customer, waktu, phone, payment_method, address, total, photo, items } = body;
 
-    if (!invoiceId || !customer || !waktu || !phone || !address || !total || !items || !Array.isArray(items)) {
-      return NextResponse.json({ error: 'Missing required fields: invoiceId, customer, waktu, phone, address, total, items' }, { status: 400 });
+    if (!invoiceId || !customer || !waktu || !address || !total || !items || !Array.isArray(items)) {
+      return NextResponse.json({ error: 'Missing required fields: invoiceId, customer, waktu, address, total, items' }, { status: 400 });
     }
 
     const validPaymentMethods = ['QRIS', 'Cash', 'ShopeePay', 'Dana', 'GoPay'];
@@ -58,9 +65,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid payment_method. Must be one of: QRIS, Cash, ShopeePay, Dana, GoPay' }, { status: 400 });
     }
 
-    // Validate stock availability for 'stock' type items
+    // Validate stock availability for produk (isProduk: true) items
     for (const item of items) {
-      if (item.type === 'stock' && item.stock_id) {
+      if (item.isProduk && item.stock_id) {
         const stock = await db.get('SELECT current_qty, name FROM stock WHERE id = ?', [item.stock_id]);
         if (!stock) {
           return NextResponse.json({ error: `Stock item not found: ${item.name}` }, { status: 400 });
@@ -78,14 +85,26 @@ export async function POST(req: NextRequest) {
       // Insert main transaction
       const result = await db.run(
         `INSERT INTO transaksi (invoice_id, customer, waktu, phone, payment_method, address, total, photo, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed')`,
-        [invoiceId, customer, waktu, phone, payment_method || 'Cash', address, total, photo || null]
+         VALUES (?, ?, ?, '', ?, ?, ?, ?, 'completed')`,
+        [invoiceId, customer, waktu, payment_method || 'Cash', address, total, photo || null]
       );
 
       const transaksiId = result.lastID;
 
       // Insert transaction items
       for (const item of items) {
+        // Get actual type from stock table if stock_id provided
+        let category = item.isProduk ? 'produk' : 'consumable';
+        let type = item.isProduk ? 'stock' : 'non-stock';
+        
+        if (item.stock_id) {
+          const stockItem = await db.get('SELECT category, type FROM stock WHERE id = ?', [item.stock_id]);
+          if (stockItem) {
+            category = stockItem.category;
+            type = stockItem.type;
+          }
+        }
+        
         await db.run(
           `INSERT INTO transaksi_items (transaksi_id, stock_id, item_name, category, type, qty, unit_price, subtotal)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -93,19 +112,19 @@ export async function POST(req: NextRequest) {
             transaksiId,
             item.stock_id ?? null,
             item.name,
-            item.category || 'produk',
-            item.type || 'stock',
+            category,
+            type,
             item.qty,
             item.unit_price || 0,
             item.subtotal || (item.qty * (item.unit_price || 0))
           ]
         );
 
-        // Update stock for 'stock' type items
-        if (item.type === 'stock' && item.stock_id) {
+        // Update stock for items with type='stock'
+        if (type === 'stock' && item.stock_id) {
           await db.run(
             `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
-             VALUES (?, 'out', ?, 'penjualan', ?, 'Penjualan transaksi ${transaksiId}')`,
+             VALUES (?, 'out', ?, 'transaksi', ?, 'Penjualan transaksi ${transaksiId}')`,
             [item.stock_id, item.qty, transaksiId]
           );
 
@@ -188,7 +207,7 @@ export async function PATCH(req: NextRequest) {
           if (oldItem.type === 'stock' && oldItem.stock_id) {
             await db.run(
               `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
-               VALUES (?, 'in', ?, 'penjualan', ?, 'Reverse: Transaksi ${id}')`,
+               VALUES (?, 'in', ?, 'transaksi', ?, 'Reverse: Transaksi ${id}')`,
               [oldItem.stock_id, oldItem.qty, id]
             );
 
@@ -203,6 +222,18 @@ export async function PATCH(req: NextRequest) {
         await db.run('DELETE FROM transaksi_items WHERE transaksi_id = ?', [id]);
 
         for (const item of items) {
+          // Get actual type from stock table if stock_id provided
+          let category = item.isProduk ? 'produk' : 'consumable';
+          let type = item.isProduk ? 'stock' : 'non-stock';
+          
+          if (item.stock_id) {
+            const stockItem = await db.get('SELECT category, type FROM stock WHERE id = ?', [item.stock_id]);
+            if (stockItem) {
+              category = stockItem.category;
+              type = stockItem.type;
+            }
+          }
+          
           await db.run(
             `INSERT INTO transaksi_items (transaksi_id, stock_id, item_name, category, type, qty, unit_price, subtotal)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -210,8 +241,8 @@ export async function PATCH(req: NextRequest) {
               id,
               item.stock_id ?? null,
               item.name,
-              item.category || 'produk',
-              item.type || 'stock',
+              category,
+              type,
               item.qty,
               item.unit_price || 0,
               item.subtotal || (item.qty * (item.unit_price || 0))
@@ -219,10 +250,10 @@ export async function PATCH(req: NextRequest) {
           );
 
           // Insert real stock movement for new items
-          if (item.type === 'stock' && item.stock_id) {
+          if (item.isProduk && item.stock_id) {
             await db.run(
               `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
-               VALUES (?, 'out', ?, 'penjualan', ?, 'Penjualan transaksi ${id}')`,
+               VALUES (?, 'out', ?, 'transaksi', ?, 'Penjualan transaksi ${id}')`,
               [item.stock_id, item.qty, id]
             );
 
@@ -293,69 +324,83 @@ export async function PATCH(req: NextRequest) {
 
     // Update items if provided
     if (items && Array.isArray(items)) {
-      if (newStatus === 'completed') {
-        await db.run('BEGIN TRANSACTION');
-        try {
-          const oldItems = await db.all('SELECT * FROM transaksi_items WHERE transaksi_id = ?', [id]);
+      await db.run('BEGIN TRANSACTION');
+      try {
+        const oldItems = await db.all('SELECT * FROM transaksi_items WHERE transaksi_id = ?', [id]);
 
-          for (const oldItem of oldItems) {
-            if (oldItem.type === 'stock' && oldItem.stock_id) {
-              await db.run(
-                `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
-                 VALUES (?, 'in', ?, 'penjualan', ?, 'Reverse for update: Transaksi ${id}')`,
-                [oldItem.stock_id, oldItem.qty, id]
-              );
-
-              await db.run(
-                `UPDATE stock SET current_qty = current_qty + ? WHERE id = ?`,
-                [oldItem.qty, oldItem.stock_id]
-              );
-            }
-          }
-
-          await db.run('DELETE FROM transaksi_items WHERE transaksi_id = ?', [id]);
-
-          for (const item of items) {
+        for (const oldItem of oldItems) {
+          if (oldItem.type === 'stock' && oldItem.stock_id) {
             await db.run(
-              `INSERT INTO transaksi_items (transaksi_id, stock_id, item_name, category, type, qty, unit_price, subtotal)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                id,
-                item.stock_id ?? null,
-                item.name,
-                item.category || 'produk',
-                item.type || 'stock',
-                item.qty,
-                item.unit_price || 0,
-                item.subtotal || (item.qty * (item.unit_price || 0))
-              ]
+              `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
+               VALUES (?, 'in', ?, 'transaksi', ?, 'Reverse for update: Transaksi ${id}')`,
+              [oldItem.stock_id, oldItem.qty, id]
             );
 
-            if (item.type === 'stock' && item.stock_id) {
-              await db.run(
-                `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
-                 VALUES (?, 'out', ?, 'penjualan', ?, 'Penjualan transaksi ${id} (update)')`,
-                [item.stock_id, item.qty, id]
-              );
+            await db.run(
+              `UPDATE stock SET current_qty = current_qty + ? WHERE id = ?`,
+              [oldItem.qty, oldItem.stock_id]
+            );
+          }
+        }
 
-              await db.run(
-                `UPDATE stock SET current_qty = current_qty - ? WHERE id = ?`,
-                [item.qty, item.stock_id]
-              );
+        await db.run('DELETE FROM transaksi_items WHERE transaksi_id = ?', [id]);
+
+        for (const item of items) {
+          // Get actual type from stock table if stock_id provided
+          let category = item.isProduk ? 'produk' : 'consumable';
+          let type = item.isProduk ? 'stock' : 'non-stock';
+          
+          if (item.stock_id) {
+            const stockItem = await db.get('SELECT category, type FROM stock WHERE id = ?', [item.stock_id]);
+            if (stockItem) {
+              category = stockItem.category;
+              type = stockItem.type;
             }
           }
+          
+          await db.run(
+            `INSERT INTO transaksi_items (transaksi_id, stock_id, item_name, category, type, qty, unit_price, subtotal)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              id,
+              item.stock_id ?? null,
+              item.name,
+              category,
+              type,
+              item.qty,
+              item.unit_price || 0,
+              item.subtotal || (item.qty * (item.unit_price || 0))
+            ]
+          );
 
-          await db.run('COMMIT');
-        } catch (err) {
-          await db.run('ROLLBACK');
-          throw err;
+          if (item.isProduk && item.stock_id) {
+            await db.run(
+              `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
+               VALUES (?, 'out', ?, 'transaksi', ?, 'Penjualan transaksi ${id} (update)')`,
+              [item.stock_id, item.qty, id]
+            );
+
+            await db.run(
+              `UPDATE stock SET current_qty = current_qty - ? WHERE id = ?`,
+              [item.qty, item.stock_id]
+            );
+          }
         }
+
+        await db.run('COMMIT');
+      } catch (err) {
+        await db.run('ROLLBACK');
+        throw err;
       }
     }
 
     return NextResponse.json({ success: true });
   } catch (error: unknown) {
     console.error('PATCH /api/penjualan error:', error);
+    if (error instanceof Error) {
+      console.error('Error message:', error.message);
+      console.error('Error stack:', error.stack);
+    }
     if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
       return NextResponse.json({ error: 'Invoice ID already exists' }, { status: 409 });
     }
@@ -391,10 +436,10 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       for (const item of items) {
         if (item.type === 'stock' && item.stock_id) {
           await db.run(
-            `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
-             VALUES (?, 'in', ?, 'penjualan', ?, 'Reverse deletion: Transaksi ${id}')`,
-            [item.stock_id, item.qty, id]
-          );
+              `INSERT INTO stock_movement (stock_id, movement_type, quantity, reference_type, reference_id, reference_note)
+               VALUES (?, 'in', ?, 'transaksi', ?, 'Reverse deletion: Transaksi ${id}')`,
+              [item.stock_id, item.qty, id]
+            );
 
           await db.run(
             `UPDATE stock SET current_qty = current_qty + ? WHERE id = ?`,

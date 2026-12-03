@@ -1,19 +1,48 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, initDb } from '@/lib/db/schema';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     await initDb();
     const db = await getDb();
 
-    const transaksi = await db.all(`
+    // Get current active shift (priority 1: all=true)
+    const searchParams = req.nextUrl.searchParams;
+    const shiftParam = searchParams.get('shift_id');
+
+    let targetShiftId = null;
+
+    if (shiftParam === 'all') {
+      // Show all transactions
+      targetShiftId = null;
+    } else if (shiftParam && !isNaN(Number(shiftParam))) {
+      // Specific shift ID requested
+      targetShiftId = Number(shiftParam);
+    } else {
+      // Default: only current active shift
+      const today = new Date().toLocaleString('en-CA', { timeZone: 'Asia/Jakarta' }).split(',')[0];
+      const currentShift = await db.get(
+        `SELECT id FROM shifts WHERE shift_date = ? AND status = 'open' ORDER BY shift_number DESC LIMIT 1`,
+        [today]
+      );
+      targetShiftId = currentShift?.id || null;
+    }
+
+    let sql = `
       SELECT t.*, 
-        GROUP_CONCAT(i.item_name || ':' || i.qty || ':' || i.unit_price || ':' || i.category || ':' || i.type) as items_list
+        GROUP_CONCAT(i.item_name || ':' || i.qty || ':' || i.unit_price || ':' || i.category || ':' || i.type || ':' || COALESCE(i.stock_id, '')) as items_list
       FROM transaksi t
       LEFT JOIN transaksi_items i ON t.id = i.transaksi_id
-      GROUP BY t.id
-      ORDER BY t.waktu DESC
-    `);
+    `;
+
+    if (targetShiftId) {
+      sql += ` WHERE t.shift_id = ?`;
+    }
+
+    sql += ` GROUP BY t.id ORDER BY t.waktu DESC`;
+
+    const params = targetShiftId ? [targetShiftId] : [];
+    const transaksi = await db.all(sql, params);
 
     const result = transaksi.map((t: any) => ({
       id: t.id,
@@ -27,9 +56,17 @@ export async function GET() {
       photo: t.photo,
       status: t.status,
       updated_at: t.updated_at,
+      shift_id: t.shift_id,
       items: t.items_list ? t.items_list.split(',').map((s: string) => {
-        const [name, qty, price, category, type] = s.split(':');
-        return { name, qty: parseInt(qty), unit_price: parseInt(price), category, type };
+        const parts = s.split(':');
+        const name = parts[0];
+        const qty = parseInt(parts[1]);
+        const price = parseInt(parts[2]);
+        const category = parts[3];
+        const type = parts[4];
+        const stock_id = parts[5] ? parseInt(parts[5]) : null;
+        const isProduk = category === 'produk'; // produk = has stock, consumable = no stock
+        return { name, qty, unit_price: price, isProduk, stock_id };
       }) : [],
     }));
 
@@ -48,8 +85,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { invoiceId, customer, waktu, phone, payment_method, address, total, photo, items } = body;
 
-    if (!invoiceId || !customer || !waktu || !phone || !address || !total || !items || !Array.isArray(items)) {
-      return NextResponse.json({ error: 'Missing required fields: invoiceId, customer, waktu, phone, address, total, items' }, { status: 400 });
+    if (!invoiceId || !customer || !waktu || !address || !total || !items || !Array.isArray(items)) {
+      return NextResponse.json({ error: 'Missing required fields: invoiceId, customer, waktu, address, total, items' }, { status: 400 });
     }
 
     const validPaymentMethods = ['QRIS', 'Cash', 'ShopeePay', 'Dana', 'GoPay'];
@@ -57,9 +94,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid payment_method. Must be one of: QRIS, Cash, ShopeePay, Dana, GoPay' }, { status: 400 });
     }
 
-    // Validate stock availability for 'stock' type items
+    // Validate stock availability for produk (isProduk: true) items
     for (const item of items) {
-      if (item.type === 'stock' && item.stock_id) {
+      const isProduk = item.isProduk ?? (item.category === 'produk');
+      if (isProduk && item.stock_id) {
         const stock = await db.get('SELECT current_qty, name FROM stock WHERE id = ?', [item.stock_id]);
         if (!stock) {
           return NextResponse.json({ error: `Stock item not found: ${item.name}` }, { status: 400 });
@@ -74,24 +112,42 @@ export async function POST(req: NextRequest) {
     await db.run('BEGIN TRANSACTION');
 
     try {
+      // Get current open shift - REQUIRED
+      const today = new Date().toLocaleString('en-CA', { timeZone: 'Asia/Jakarta' }).split(',')[0];
+      const currentShift = await db.get(
+        `SELECT id FROM shifts WHERE shift_date = ? AND status = 'open' ORDER BY shift_number DESC LIMIT 1`,
+        [today]
+      );
+
+      if (!currentShift) {
+        await db.run('ROLLBACK');
+        return NextResponse.json({ 
+          error: 'SHIFT_REQUIRED', 
+          message: 'Tidak bisa membuat transaksi. Buka shift terlebih dahulu di halaman Shift & Rekap.' 
+        }, { status: 400 });
+      }
+
       const result = await db.run(
-        `INSERT INTO transaksi (invoice_id, customer, waktu, phone, payment_method, address, total, photo, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed')`,
-        [invoiceId, customer, waktu, phone, payment_method || 'Cash', address, total, photo || null]
+        `INSERT INTO transaksi (invoice_id, customer, waktu, phone, payment_method, address, total, photo, status, shift_id)
+         VALUES (?, ?, ?, '', ?, ?, ?, ?, 'completed', ?)`,
+        [invoiceId, customer, waktu, payment_method || 'Cash', address, total, photo || null, currentShift?.id || null]
       );
 
       const transaksiId = result.lastID;
 
       for (const item of items) {
+        const isProduk = item.isProduk ?? (item.category === 'produk');
+        const category = item.category ?? (isProduk ? 'produk' : 'consumable');
+        const type = item.type ?? (isProduk ? 'stock' : 'non-stock');
         await db.run(
           `INSERT INTO transaksi_items (transaksi_id, stock_id, item_name, category, type, qty, unit_price, subtotal)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             transaksiId,
-            item.stock_id,
+            item.stock_id ?? null,
             item.name,
-            item.category || 'produk',
-            item.type || 'stock',
+            category,
+            type,
             item.qty,
             item.unit_price || 0,
             item.subtotal || (item.qty * (item.unit_price || 0))
@@ -239,7 +295,8 @@ export async function PATCH(req: NextRequest) {
         const newStatus = status || existing.status;
         if (newStatus === 'completed') {
           for (const item of items) {
-            if (item.type === 'stock' && item.stock_id) {
+            const isProduk = item.isProduk ?? (item.category === 'produk');
+            if (isProduk && item.stock_id) {
               const stock = await db.get('SELECT current_qty, name FROM stock WHERE id = ?', [item.stock_id]);
               if (!stock) {
                 throw new Error(`Stock item not found: ${item.name}`);
@@ -252,6 +309,9 @@ export async function PATCH(req: NextRequest) {
         }
 
         for (const item of items) {
+          const isProduk = item.isProduk ?? (item.category === 'produk');
+          const category = item.category ?? (isProduk ? 'produk' : 'consumable');
+          const type = item.type ?? (isProduk ? 'stock' : 'non-stock');
           await db.run(
             `INSERT INTO transaksi_items (transaksi_id, stock_id, item_name, category, type, qty, unit_price, subtotal)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -259,8 +319,8 @@ export async function PATCH(req: NextRequest) {
               id,
               item.stock_id ?? null,
               item.name,
-              item.category || 'produk',
-              item.type || 'stock',
+              category,
+              type,
               item.qty,
               item.unit_price || 0,
               item.subtotal || (item.qty * (item.unit_price || 0))
