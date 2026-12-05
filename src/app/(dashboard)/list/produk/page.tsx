@@ -32,38 +32,17 @@ type StockItem = {
 
 const columns = [
   {
-    header: "Produk",
+    header: "Produk & Detail",
     accessor: "nama",
   },
   {
-    header: "Kategori",
-    accessor: "category",
-    className: "hidden md:table-cell",
-  },
-  {
-    header: "Harga Jual",
+    header: "Harga & Satuan",
     accessor: "harga",
-    className: "hidden md:table-cell",
-  },
-  {
-    header: "Satuan",
-    accessor: "satuan",
-    className: "hidden lg:table-cell",
-  },
-  {
-    header: "Isi (Qty)",
-    accessor: "isi",
-    className: "hidden lg:table-cell",
   },
   {
     header: "Stok Terkait",
     accessor: "stock_name",
-    className: "hidden lg:table-cell",
-  },
-  {
-    header: "Stok Tersedia",
-    accessor: "stock_qty",
-    className: "hidden xl:table-cell",
+    className: "hidden md:table-cell",
   },
   {
     header: "Status",
