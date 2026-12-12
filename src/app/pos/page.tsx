@@ -232,6 +232,7 @@ export default function PosPage() {
 
   const simpan = async () => {
     if (!items.length) { setError("Minimal 1 produk harus dipilih"); return; }
+    if (!shift) { setError("Shift tidak ditemukan"); return; }
     setMenyimpan(true);
     setError(null);
     try {
@@ -246,6 +247,7 @@ export default function PosPage() {
         total,
         photo: null,
         items,
+        shiftId: shift.id,
       };
       await jsonFetch("/api/penjualan", {
         method: "POST",

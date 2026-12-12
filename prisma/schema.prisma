@@ -1,0 +1,213 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StockCategory {
+  produk
+  consumable
+}
+
+enum StockType {
+  stock
+  non_stock
+}
+
+enum StockUnit {
+  pcs
+  box
+  pack
+  kg
+  liter
+}
+
+enum MovementType {
+  in
+  out
+}
+
+enum ReferenceType {
+  pembelian
+  transaksi
+  adjustment
+  retur
+  rusak
+  lainnya
+}
+
+enum TransaksiStatus {
+  pending
+  completed
+  cancelled
+  refunded
+}
+
+enum PembelianStatus {
+  ordered
+  received
+  cancelled
+}
+
+enum ShiftStatus {
+  open
+  closed
+}
+
+model Shift {
+  id           Int       @id @default(autoincrement())
+  shiftDate    String    @map("shift_date")
+  shiftNumber  Int       @map("shift_number")
+  shiftName    String?   @map("shift_name")
+  openedAt     String?   @map("opened_at")
+  openedBy     String?   @map("opened_by")
+  closedAt     String?   @map("closed_at")
+  closedBy     String?   @map("closed_by")
+  cashTotal    Int       @default(0) @map("cash_total")
+  qrisTotal    Int       @default(0) @map("qris_total")
+  transferTotal Int      @default(0) @map("transfer_total")
+  status       ShiftStatus @default(open)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  transaksi Transaksi[]
+
+  @@index([shiftDate, status])
+  @@unique([shiftDate, shiftNumber])
+  @@map("shifts")
+}
+
+model ShiftAudit {
+  id        Int      @id @default(autoincrement())
+  shiftId   Int      @map("shift_id")
+  action    String
+  reason    String?
+  actor     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([shiftId])
+  @@map("shift_audit")
+}
+
+model Stock {
+  id           Int       @id @default(autoincrement())
+  name         String    @unique
+  category     StockCategory
+  type         StockType
+  unit         StockUnit @default(pcs)
+  currentQty   Int       @default(0) @map("current_qty")
+  initialQty   Int       @default(0) @map("initial_qty")
+  minQty       Int       @default(0) @map("min_qty")
+  hargaBeli    Int       @default(0) @map("harga_beli")
+  hargaJual    Int       @default(0) @map("harga_jual")
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  stockMovement     StockMovement[]
+  transaksiItems    TransaksiItem[]
+  pembelianItems    PembelianItem[]
+
+  @@index([category, type])
+  @@index([isActive])
+  @@map("stock")
+}
+
+model StockMovement {
+  id            Int          @id @default(autoincrement())
+  stockId       Int          @map("stock_id")
+  movementType  MovementType @map("movement_type")
+  quantity      Int
+  referenceType ReferenceType @map("reference_type")
+  referenceId   Int?         @map("reference_id")
+  referenceNote String?      @map("reference_note")
+  unitCost      Int          @default(0) @map("unit_cost")
+  totalCost     Int          @default(0) @map("total_cost")
+  waktu         DateTime     @default(now())
+  createdBy     String       @default("system") @map("created_by")
+
+  stock Stock @relation(fields: [stockId], references: [id], onDelete: Restrict)
+
+  @@index([stockId])
+  @@index([waktu])
+  @@index([referenceType, referenceId])
+  @@map("stock_movement")
+}
+
+model Transaksi {
+  id        Int            @id @default(autoincrement())
+  invoiceId String         @unique @map("invoice_id")
+  customer  String
+  waktu     String         // Keep as String to match existing format (YYYY-MM-DD HH:MM:SS)
+  phone     String         // Payment method: Cash, QRIS, Transfer
+  address   String         // Location
+  total     Int
+  photo     String?
+  status    TransaksiStatus @default(completed)
+  shiftId   Int?           @map("shift_id")
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  items     TransaksiItem[]
+  shift     Shift?         @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  @@index([waktu])
+  @@index([status])
+  @@index([shiftId])
+  @@map("transaksi")
+}
+
+model TransaksiItem {
+  id         Int       @id @default(autoincrement())
+  transaksiId Int      @map("transaksi_id")
+  stockId    Int?      @map("stock_id")
+  itemName   String    @map("item_name")
+  category   StockCategory
+  type       StockType
+  qty        Int
+  unitPrice  Int       @map("unit_price")
+  subtotal   Int
+
+  transaksi Transaksi @relation(fields: [transaksiId], references: [id], onDelete: Cascade)
+  stock     Stock?    @relation(fields: [stockId], references: [id], onDelete: Restrict)
+
+  @@index([transaksiId])
+  @@index([stockId])
+  @@map("transaksi_items")
+}
+
+model Pembelian {
+  id        Int            @id @default(autoincrement())
+  invoiceId String         @unique @map("invoice_id")
+  supplier  String
+  waktu     String
+  total     Int
+  status    PembelianStatus @default(received)
+  note      String?
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+
+  items PembelianItem[]
+
+  @@index([invoiceId])
+  @@index([waktu])
+  @@map("pembelian")
+}
+
+model PembelianItem {
+  id          Int    @id @default(autoincrement())
+  pembelianId Int    @map("pembelian_id")
+  stockId     Int    @map("stock_id")
+  itemName    String @map("item_name")
+  qty         Int
+  unitCost    Int    @map("unit_cost")
+  subtotal    Int
+
+  pembelian Pembelian @relation(fields: [pembelianId], references: [id], onDelete: Cascade)
+  stock     Stock     @relation(fields: [stockId], references: [id], onDelete: Restrict)
+
+  @@map("pembelian_items")
+}
