@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb, initDb } from '@/lib/db/schema';
+import { prisma } from '@/lib/prisma';
 
 export async function GET() {
   try {
-    await initDb();
-    const db = await getDb();
-
-    const stock = await db.all(`
-      SELECT * FROM stock WHERE is_active = 1 ORDER BY category, type, name
-    `);
+    const stock = await prisma.stock.findMany({
+      where: { isActive: true },
+      orderBy: [{ category: 'asc' }, { type: 'asc' }, { name: 'asc' }],
+    });
 
     return NextResponse.json({ data: stock });
   } catch (error) {
@@ -19,9 +17,6 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await initDb();
-    const db = await getDb();
-
     const body = await req.json();
     const { name, category, type, unit, current_qty, min_qty, harga_beli, harga_jual } = body;
 
@@ -29,16 +24,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields: name, category, type' }, { status: 400 });
     }
 
-    const result = await db.run(
-      `INSERT INTO stock (name, category, type, unit, current_qty, min_qty, harga_beli, harga_jual)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [name, category, type, unit || 'pcs', current_qty || 0, min_qty || 0, harga_beli || 0, harga_jual || 0]
-    );
+    const stock = await prisma.stock.create({
+      data: {
+        name,
+        category,
+        type,
+        unit: unit || 'pcs',
+        currentQty: current_qty || 0,
+        minQty: min_qty || 0,
+        hargaBeli: harga_beli || 0,
+        hargaJual: harga_jual || 0,
+        isActive: true,
+      },
+    });
 
-    return NextResponse.json({ id: result.lastID }, { status: 201 });
+    return NextResponse.json({ id: stock.id }, { status: 201 });
   } catch (error: unknown) {
     console.error('POST /api/stock error:', error);
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+    if (error instanceof Error && error.message.includes('Unique constraint failed')) {
       return NextResponse.json({ error: 'Stock name already exists' }, { status: 409 });
     }
     return NextResponse.json({ error: 'Failed to create stock item' }, { status: 500 });
@@ -47,9 +50,6 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    await initDb();
-    const db = await getDb();
-
     const body = await req.json();
     const { id, name, category, type, unit, current_qty, min_qty, harga_beli, harga_jual, is_active } = body;
 
@@ -57,67 +57,35 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required field: id' }, { status: 400 });
     }
 
-    const existing = await db.get('SELECT * FROM stock WHERE id = ?', [id]);
+    const existing = await prisma.stock.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json({ error: 'Stock item not found' }, { status: 404 });
     }
 
-    const updates: string[] = [];
-    const params: any[] = [];
+    const updates: Record<string, any> = {};
+    if (name !== undefined) updates.name = name;
+    if (category !== undefined) updates.category = category;
+    if (type !== undefined) updates.type = type;
+    if (unit !== undefined) updates.unit = unit;
+    if (current_qty !== undefined) updates.currentQty = current_qty;
+    if (min_qty !== undefined) updates.minQty = min_qty;
+    if (harga_beli !== undefined) updates.hargaBeli = harga_beli;
+    if (harga_jual !== undefined) updates.hargaJual = harga_jual;
+    if (is_active !== undefined) updates.isActive = is_active;
 
-    if (name !== undefined) {
-      updates.push('name = ?');
-      params.push(name);
-    }
-    if (category !== undefined) {
-      updates.push('category = ?');
-      params.push(category);
-    }
-    if (type !== undefined) {
-      updates.push('type = ?');
-      params.push(type);
-    }
-    if (unit !== undefined) {
-      updates.push('unit = ?');
-      params.push(unit);
-    }
-    if (current_qty !== undefined) {
-      updates.push('current_qty = ?');
-      params.push(current_qty);
-    }
-    if (min_qty !== undefined) {
-      updates.push('min_qty = ?');
-      params.push(min_qty);
-    }
-    if (harga_beli !== undefined) {
-      updates.push('harga_beli = ?');
-      params.push(harga_beli);
-    }
-    if (harga_jual !== undefined) {
-      updates.push('harga_jual = ?');
-      params.push(harga_jual);
-    }
-    if (is_active !== undefined) {
-      updates.push('is_active = ?');
-      params.push(is_active);
-    }
-
-    if (updates.length === 0) {
+    if (Object.keys(updates).length === 0) {
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
     }
 
-    updates.push('updated_at = CURRENT_TIMESTAMP');
-    params.push(id);
-
-    await db.run(
-      `UPDATE stock SET ${updates.join(', ')} WHERE id = ?`,
-      params
-    );
+    await prisma.stock.update({
+      where: { id },
+      data: updates,
+    });
 
     return NextResponse.json({ success: true });
   } catch (error: unknown) {
     console.error('PATCH /api/stock error:', error);
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+    if (error instanceof Error && error.message.includes('Unique constraint failed')) {
       return NextResponse.json({ error: 'Stock name already exists' }, { status: 409 });
     }
     return NextResponse.json({ error: 'Failed to update stock item' }, { status: 500 });

@@ -167,6 +167,24 @@ const StockMovementPage = () => {
   const [stockSubmitting, setStockSubmitting] = useState(false);
   const [stockFormError, setStockFormError] = useState('');
 
+  // Edit Stock Modal
+  const [showEditStockModal, setShowEditStockModal] = useState(false);
+  const [editStockForm, setEditStockForm] = useState({
+    id: 0,
+    name: '',
+    unit: 'pcs',
+    initial_qty: 0,
+    type: 'stock',
+    category: 'produk',
+    current_qty: 0,
+    min_qty: 0,
+    harga_beli: 0,
+    harga_jual: 0,
+    is_active: 1,
+  });
+  const [editStockSubmitting, setEditStockSubmitting] = useState(false);
+  const [editStockError, setEditStockError] = useState('');
+
   const adjustmentTypes = [
     { value: 'rusak', label: 'Stok Rusak (Keluar)', movement_type: 'out' as const },
     { value: 'retur', label: 'Stok Retur (Masuk)', movement_type: 'in' as const },
@@ -334,6 +352,55 @@ const StockMovementPage = () => {
     }
   };
 
+  const openEditStockModal = (stock: Stock) => {
+    setEditStockForm({
+      id: stock.id,
+      name: stock.name,
+      unit: stock.unit,
+      initial_qty: stock.initial_qty,
+      type: stock.type,
+      category: stock.category,
+      current_qty: stock.current_qty,
+      min_qty: stock.min_qty,
+      harga_beli: stock.harga_beli,
+      harga_jual: stock.harga_jual,
+      is_active: stock.is_active,
+    });
+    setEditStockError('');
+    setShowEditStockModal(true);
+  };
+
+  const closeEditStockModal = () => {
+    setShowEditStockModal(false);
+    setEditStockError('');
+  };
+
+  const handleEditStockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEditStockError('');
+    setEditStockSubmitting(true);
+
+    try {
+      const res = await fetch('/api/stock', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editStockForm),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal mengupdate stok');
+      }
+
+      closeEditStockModal();
+      refresh();
+    } catch (err) {
+      setEditStockError(err instanceof Error ? err.message : 'Terjadi kesalahan');
+    } finally {
+      setEditStockSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="bg-white p-4 rounded-md flex-1 m-4 mt-0">
@@ -409,16 +476,20 @@ const StockMovementPage = () => {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 mb-3">
         {stockCards.length === 0 ? (
           <div className="col-span-full text-center py-3 bg-gray-50 rounded-lg border text-gray-500 text-xs">
-            Belum ada data stok. Klik tombol &quot;+&quot; di kanan atas untuk menambahkan stok baru.
+            Belum ada data stok. Klik tombol "&quot;+&quot;" di kanan atas untuk menambahkan stok baru.
           </div>
         ) : (
           stockCards.map((card) => (
             <div
               key={card.name}
-              className={`p-2 rounded border text-center ${
-                card.qty <= 0 ? "bg-red-50 border-red-200" :
-                card.qty <= 5 ? "bg-yellow-50 border-yellow-200" :
-                "bg-green-50 border-green-200"
+              onClick={() => {
+                const stock = stockData.find(s => s.name === card.name);
+                if (stock) openEditStockModal(stock);
+              }}
+              className={`p-2 rounded border text-center cursor-pointer transition-colors ${
+                card.qty <= 0 ? "bg-red-50 border-red-200 hover:bg-red-100" :
+                card.qty <= 5 ? "bg-yellow-50 border-yellow-200 hover:bg-yellow-100" :
+                "bg-green-50 border-green-200 hover:bg-green-100"
               }`}
             >
               <p className="text-[10px] font-medium text-gray-600 uppercase tracking-wide truncate">
@@ -427,6 +498,7 @@ const StockMovementPage = () => {
               <p className="text-base font-bold text-gray-800 mt-0.5">
                 {card.initial_qty} | {card.qty}
               </p>
+              <p className="text-[9px] text-gray-400 mt-0.5">Klik untuk edit</p>
             </div>
           ))
         )}
@@ -649,6 +721,116 @@ const StockMovementPage = () => {
                   className="flex-1 px-4 py-2 bg-lamaPurple text-white rounded-lg font-medium hover:bg-lamaPurple/90 disabled:opacity-50"
                 >
                   {stockSubmitting ? 'Menyimpan...' : 'Buat Stok'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT STOCK MODAL */}
+      {showEditStockModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="bg-white rounded-xl p-6 w-full max-w-md mx-4 max-h-[90vh] overflow-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold">Edit Stok</h2>
+              <button
+                onClick={closeEditStockModal}
+                className="text-gray-400 hover:text-gray-600 text-2xl leading-none"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleEditStockSubmit} className="space-y-4">
+              {editStockError && (
+                <div className="bg-red-50 text-red-700 text-sm rounded-lg p-3">
+                  {editStockError}
+                </div>
+              )}
+
+              <input type="hidden" value={editStockForm.id} />
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Nama Stok *</label>
+                <input
+                  type="text"
+                  value={editStockForm.name}
+                  onChange={(e) => setEditStockForm({ ...editStockForm, name: e.target.value })}
+                  required
+                  placeholder="Contoh: Donat, Dus besar"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-lamaPurple"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Satuan</label>
+                  <select
+                    value={editStockForm.unit}
+                    onChange={(e) => setEditStockForm({ ...editStockForm, unit: e.target.value })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-lamaPurple"
+                  >
+                    <option value="pcs">pcs</option>
+                    <option value="box">box</option>
+                    <option value="pack">pack</option>
+                    <option value="kg">kg</option>
+                    <option value="liter">liter</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Stok Awal</label>
+                  <input
+                    type="number"
+                    value={editStockForm.initial_qty}
+                    onChange={(e) => setEditStockForm({ ...editStockForm, initial_qty: parseInt(e.target.value) || 0 })}
+                    min="0"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-lamaPurple"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Tipe</label>
+                  <select
+                    value={editStockForm.type}
+                    onChange={(e) => setEditStockForm({ ...editStockForm, type: e.target.value })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-lamaPurple"
+                  >
+                    <option value="stock">Stock (Dilacak)</option>
+                    <option value="non-stock">Non-Stock (Tidak Dilacak)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Kategori</label>
+                  <select
+                    value={editStockForm.category}
+                    onChange={(e) => setEditStockForm({ ...editStockForm, category: e.target.value })}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-lamaPurple"
+                  >
+                    <option value="produk">Produk</option>
+                    <option value="consumable">Consumable</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={closeEditStockModal}
+                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={editStockSubmitting}
+                  className="flex-1 px-4 py-2 bg-lamaPurple text-white rounded-lg font-medium hover:bg-lamaPurple/90 disabled:opacity-50"
+                >
+                  {editStockSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
                 </button>
               </div>
             </form>

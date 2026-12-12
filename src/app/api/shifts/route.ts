@@ -1,31 +1,46 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb, initDb } from '@/lib/db/schema';
+import { prisma } from '@/lib/prisma';
+
+function getTodayWIBStr(): string {
+  const now = new Date();
+  return now.toLocaleString('en-CA', { timeZone: 'Asia/Jakarta' }).split(',')[0];
+}
+
+function getNowWIBStr(): string {
+  const now = new Date();
+  return now.toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).replace(' ', 'T');
+}
+
+function getTomorrowWIBStr(dateStr: string): string {
+  const d = new Date(dateStr + 'T00:00:00+07:00');
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().split('T')[0];
+}
 
 export async function GET() {
   try {
-    await initDb();
-    const db = await getDb();
-
-    // Get today's date in WIB
-    const today = new Date().toLocaleString('en-CA', { timeZone: 'Asia/Jakarta' }).split(',')[0];
+    const today = getTodayWIBStr();
 
     // Get current open shift
-    const currentShift = await db.get(
-      `SELECT * FROM shifts WHERE shift_date = ? AND status = 'open' ORDER BY shift_number DESC LIMIT 1`,
-      [today]
-    );
+    const currentShift = await prisma.shift.findFirst({
+      where: {
+        shiftDate: today,
+        status: 'open',
+      },
+      orderBy: { shiftNumber: 'desc' },
+    });
 
     // Get all shifts for today
-    const todayShifts = await db.all(
-      `SELECT * FROM shifts WHERE shift_date = ? ORDER BY shift_number ASC`,
-      [today]
-    );
+    const todayShifts = await prisma.shift.findMany({
+      where: { shiftDate: today },
+      orderBy: { shiftNumber: 'asc' },
+    });
 
-    return NextResponse.json({ 
-      data: { 
+    return NextResponse.json({
+      data: {
         current: currentShift || null,
-        todayShifts 
-      } 
+        todayShifts,
+      },
     });
   } catch (error) {
     console.error('GET /api/shifts error:', error);
@@ -35,122 +50,137 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await initDb();
-    const db = await getDb();
-
     const body = await req.json();
-    const { action, shift_number, opened_by, closed_by, notes } = body;
+    const { action, shift_number, opened_by, closed_by, notes, reason, requested_by, date } = body;
 
-    // Get today's date in WIB
-    const now = new Date();
-    const today = now.toLocaleString('en-CA', { timeZone: 'Asia/Jakarta' }).split(',')[0];
-    const nowWib = now.toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' }).replace(' ', 'T');
+    const today = getTodayWIBStr();
+    const nowWib = getNowWIBStr();
 
     if (action === 'open') {
       // Check if there's already an open shift
-      const existingOpen = await db.get(
-        `SELECT * FROM shifts WHERE shift_date = ? AND status = 'open' LIMIT 1`,
-        [today]
-      );
+      const existingOpen = await prisma.shift.findFirst({
+        where: {
+          shiftDate: today,
+          status: 'open',
+        },
+      });
 
       if (existingOpen) {
-        return NextResponse.json({ 
-          error: 'SHIFT_ALREADY_OPEN', 
-          message: `Shift ${existingOpen.shift_number} masih terbuka. Tutup shift terlebih dahulu.`,
-          currentShift: existingOpen 
-        }, { status: 409 });
+        return NextResponse.json(
+          {
+            error: 'SHIFT_ALREADY_OPEN',
+            message: `Shift ${existingOpen.shiftNumber} masih terbuka. Tutup shift terlebih dahulu.`,
+            currentShift: existingOpen,
+          },
+          { status: 409 }
+        );
       }
 
       // Determine next shift number (1, 2, or 3)
-      const lastShift = await db.get(
-        `SELECT MAX(shift_number) as max_num FROM shifts WHERE shift_date = ?`,
-        [today]
-      );
-      const nextShiftNumber = shift_number || ((lastShift?.max_num || 0) + 1);
+      const lastShift = await prisma.shift.findFirst({
+        where: { shiftDate: today },
+        orderBy: { shiftNumber: 'desc' },
+        select: { shiftNumber: true },
+      });
+      const nextShiftNumber = shift_number || ((lastShift?.shiftNumber || 0) + 1);
 
       if (nextShiftNumber > 3) {
         return NextResponse.json({ error: 'Maksimal 3 shift per hari' }, { status: 400 });
       }
 
-      const result = await db.run(
-        `INSERT INTO shifts (shift_date, shift_number, opened_at, opened_by, status)
-         VALUES (?, ?, ?, ?, 'open')`,
-        [today, nextShiftNumber, nowWib, opened_by || 'admin']
-      );
+      const newShift = await prisma.shift.create({
+        data: {
+          shiftDate: today,
+          shiftNumber: nextShiftNumber,
+          openedAt: nowWib,
+          openedBy: opened_by || 'admin',
+          status: 'open',
+        },
+      });
 
-      return NextResponse.json({ 
-        id: result.lastID,
-        shift_date: today,
-        shift_number: nextShiftNumber,
-        shift_name: `Shift ${nextShiftNumber}`,
-        opened_at: nowWib,
-        opened_by: opened_by || 'admin',
-        status: 'open'
-      }, { status: 201 });
+      return NextResponse.json(
+        {
+          id: newShift.id,
+          shift_date: today,
+          shift_number: newShift.shiftNumber,
+          shift_name: `Shift ${newShift.shiftNumber}`,
+          opened_at: newShift.openedAt,
+          opened_by: newShift.openedBy,
+          status: newShift.status,
+        },
+        { status: 201 }
+      );
     }
 
     if (action === 'close') {
       // Get current open shift
-      const currentShift = await db.get(
-        `SELECT * FROM shifts WHERE shift_date = ? AND status = 'open' ORDER BY shift_number DESC LIMIT 1`,
-        [today]
-      );
+      const currentShift = await prisma.shift.findFirst({
+        where: {
+          shiftDate: today,
+          status: 'open',
+        },
+        orderBy: { shiftNumber: 'desc' },
+      });
 
       if (!currentShift) {
         return NextResponse.json({ error: 'Tidak ada shift yang terbuka hari ini' }, { status: 404 });
       }
 
       // Calculate totals from transaksi in this shift
-      const totals = await db.get(
-        `SELECT
-           SUM(CASE WHEN payment_method = 'Cash' THEN total ELSE 0 END) as cash_total,
-           SUM(CASE WHEN payment_method = 'QRIS' THEN total ELSE 0 END) as qris_total,
-           SUM(CASE WHEN payment_method IN ('Dana', 'GoPay', 'ShopeePay') THEN total ELSE 0 END) as transfer_total,
-           COUNT(*) as total_transaksi
-         FROM transaksi
-         WHERE shift_id = ? AND status = 'completed'`,
-        [currentShift.id]
-      );
+      const totals = await prisma.transaksi.aggregate({
+        where: {
+          shiftId: currentShift.id,
+          status: 'completed',
+        },
+        _sum: {
+          total: true,
+        },
+        _count: true,
+      });
 
-      await db.run(
-        `UPDATE shifts SET
-           closed_at = ?,
-           closed_by = ?,
-           cash_total = ?,
-           qris_total = ?,
-           transfer_total = ?,
-           status = 'closed',
-           updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-        [
-          nowWib,
-          closed_by || 'admin',
-          totals?.cash_total || 0,
-          totals?.qris_total || 0,
-          totals?.transfer_total || 0,
-          currentShift.id
-        ]
-      );
+      // Need to get per-payment-method totals
+      const cashTotal = await prisma.transaksi.aggregate({
+        where: { shiftId: currentShift.id, status: 'completed', phone: 'Cash' },
+        _sum: { total: true },
+      });
+      const qrisTotal = await prisma.transaksi.aggregate({
+        where: { shiftId: currentShift.id, status: 'completed', phone: 'QRIS' },
+        _sum: { total: true },
+      });
+      const transferTotal = await prisma.transaksi.aggregate({
+        where: { shiftId: currentShift.id, status: 'completed', phone: { in: ['Dana', 'GoPay', 'ShopeePay'] } },
+        _sum: { total: true },
+      });
+
+      const closedShift = await prisma.shift.update({
+        where: { id: currentShift.id },
+        data: {
+          closedAt: nowWib,
+          closedBy: closed_by || 'admin',
+          cashTotal: cashTotal._sum.total || 0,
+          qrisTotal: qrisTotal._sum.total || 0,
+          transferTotal: transferTotal._sum.total || 0,
+          status: 'closed',
+        },
+      });
 
       // Audit: record close action
-      await db.run(
-        `INSERT INTO shift_audit (shift_id, action, reason, actor)
-         VALUES (?, 'close', ?, ?)`,
-        [currentShift.id, closed_by ? `Closed by ${closed_by}` : 'Closed by admin', closed_by || 'admin']
-      );
-
-      const closedShift = await db.get('SELECT * FROM shifts WHERE id = ?', [currentShift.id]);
+      await prisma.shiftAudit.create({
+        data: {
+          shiftId: currentShift.id,
+          action: 'close',
+          reason: closed_by ? `Closed by ${closed_by}` : 'Closed by admin',
+          actor: closed_by || 'admin',
+        },
+      });
 
       return NextResponse.json({
         ...closedShift,
-        total_transaksi: totals?.total_transaksi || 0
+        total_transaksi: totals._count || 0,
       });
     }
 
     if (action === 'reopen') {
-      const { reason, requested_by } = body;
-
-      // Check reason is required (min 10 chars)
       if (!reason || reason.length < 10) {
         return NextResponse.json(
           { error: 'REASON_REQUIRED', message: 'Alasan wajib, minimal 10 karakter' },
@@ -158,16 +188,11 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Get today's date in WIB
-      const today = now.toLocaleString('en-CA', { timeZone: 'Asia/Jakarta' }).split(',')[0];
-
-      // Find the last closed shift for today (already has a reopen_count or reopened_at check)
-      const lastShift = await db.get(
-        `SELECT * FROM shifts
-         WHERE shift_date = ? AND status = 'closed'
-         ORDER BY shift_number DESC LIMIT 1`,
-        [today]
-      );
+      // Find the last closed shift for today
+      const lastShift = await prisma.shift.findFirst({
+        where: { shiftDate: today, status: 'closed' },
+        orderBy: { shiftNumber: 'desc' },
+      });
 
       if (!lastShift) {
         return NextResponse.json(
@@ -177,8 +202,8 @@ export async function POST(req: NextRequest) {
       }
 
       // Check if closed_at is within 15 minutes
-      const closedAt = new Date(lastShift.closed_at);
-      const nowDate = new Date(nowWib);
+      const closedAt = new Date(lastShift.closedAt!);
+      const nowDate = new Date(nowWib + '+07:00');
       const timeDiffMinutes = (nowDate.getTime() - closedAt.getTime()) / (1000 * 60);
 
       if (timeDiffMinutes > 15) {
@@ -189,12 +214,13 @@ export async function POST(req: NextRequest) {
       }
 
       // Check if there are shifts with higher number (later shifts already opened)
-      const higherShiftExists = await db.get(
-        `SELECT 1 FROM shifts
-         WHERE shift_date = ? AND shift_number > ? AND status = 'open'
-         LIMIT 1`,
-        [today, lastShift.shift_number]
-      );
+      const higherShiftExists = await prisma.shift.findFirst({
+        where: {
+          shiftDate: today,
+          shiftNumber: { gt: lastShift.shiftNumber },
+          status: 'open',
+        },
+      });
 
       if (higherShiftExists) {
         return NextResponse.json(
@@ -203,94 +229,127 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Calculate totals from transaksi in this shift (reopened)
-      const totals = await db.get(
-        `SELECT
-           SUM(CASE WHEN payment_method = 'Cash' THEN total ELSE 0 END) as cash_total,
-           SUM(CASE WHEN payment_method = 'QRIS' THEN total ELSE 0 END) as qris_total,
-           SUM(CASE WHEN payment_method IN ('Dana', 'GoPay', 'ShopeePay') THEN total ELSE 0 END) as transfer_total,
-           COUNT(*) as total_transaksi
-         FROM transaksi
-         WHERE shift_id = ? AND status = 'completed'`,
-        [lastShift.id]
-      );
-
-      // Note: We DON'T update totals on reopen - totals are preserved from close.
-      // Only status, closed_at, closed_by are cleared so new transactions link correctly.
-
-      await db.run(
-        `UPDATE shifts SET
-           closed_at = NULL,
-           closed_by = NULL,
-           status = 'open',
-           updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-        [lastShift.id]
-      );
+      // Reopen the shift - clear closed fields, keep totals
+      const reopenedShift = await prisma.shift.update({
+        where: { id: lastShift.id },
+        data: {
+          closedAt: null,
+          closedBy: null,
+          status: 'open',
+        },
+      });
 
       // Audit: record reopen action
-      await db.run(
-        `INSERT INTO shift_audit (shift_id, action, reason, actor)
-         VALUES (?, 'reopen', ?, ?)`,
-        [lastShift.id, reason, requested_by || 'admin']
-      );
-
-      const reopenedShift = await db.get('SELECT * FROM shifts WHERE id = ?', [lastShift.id]);
+      await prisma.shiftAudit.create({
+        data: {
+          shiftId: lastShift.id,
+          action: 'reopen',
+          reason,
+          actor: requested_by || 'admin',
+        },
+      });
 
       return NextResponse.json({
         success: true,
         shift_id: reopenedShift.id,
-        shift_number: reopenedShift.shift_number,
+        shift_number: reopenedShift.shiftNumber,
         status: reopenedShift.status,
         reopened_at: nowWib,
         reason,
-        actor: requested_by || 'admin'
+        actor: requested_by || 'admin',
       });
     }
 
     if (action === 'rekap') {
-      const { date } = body;
       const targetDate = date || today;
+      const tomorrow = getTomorrowWIBStr(targetDate);
 
-      const shifts = await db.all(
-        `SELECT * FROM shifts WHERE shift_date = ? ORDER BY shift_number ASC`,
-        [targetDate]
-      );
+      const shifts = await prisma.shift.findMany({
+        where: { shiftDate: targetDate },
+        orderBy: { shiftNumber: 'asc' },
+      });
 
-      const rekap = await db.get(
-        `SELECT 
-           SUM(CASE WHEN payment_method = 'Cash' THEN total ELSE 0 END) as cash_total,
-           SUM(CASE WHEN payment_method = 'QRIS' THEN total ELSE 0 END) as qris_total,
-           SUM(CASE WHEN payment_method IN ('Dana', 'GoPay', 'ShopeePay') THEN total ELSE 0 END) as transfer_total,
-           SUM(total) as grand_total,
-           COUNT(*) as total_transaksi
-         FROM transaksi 
-         WHERE DATE(waktu) = ? AND status = 'completed'`,
-        [targetDate]
-      );
+      // Get overall rekap - use waktu string comparison
+      const rekap = await prisma.transaksi.aggregate({
+        where: {
+          waktu: {
+            gte: targetDate + ' 00:00:00',
+            lt: tomorrow + ' 00:00:00',
+          },
+          status: 'completed',
+        },
+        _sum: { total: true },
+        _count: true,
+      });
+
+      // Get per-payment-method totals
+      const cashTotal = await prisma.transaksi.aggregate({
+        where: {
+          waktu: { gte: targetDate + ' 00:00:00', lt: tomorrow + ' 00:00:00' },
+          status: 'completed',
+          phone: 'Cash',
+        },
+        _sum: { total: true },
+      });
+      const qrisTotal = await prisma.transaksi.aggregate({
+        where: {
+          waktu: { gte: targetDate + ' 00:00:00', lt: tomorrow + ' 00:00:00' },
+          status: 'completed',
+          phone: 'QRIS',
+        },
+        _sum: { total: true },
+      });
+      const transferTotal = await prisma.transaksi.aggregate({
+        where: {
+          waktu: { gte: targetDate + ' 00:00:00', lt: tomorrow + ' 00:00:00' },
+          status: 'completed',
+          phone: { in: ['Dana', 'GoPay', 'ShopeePay'] },
+        },
+        _sum: { total: true },
+      });
 
       // Get per-shift breakdown
       const shiftBreakdown = await Promise.all(
         shifts.map(async (shift) => {
-          const shiftTotals = await db.get(
-            `SELECT 
-               SUM(CASE WHEN payment_method = 'Cash' THEN total ELSE 0 END) as cash_total,
-               SUM(CASE WHEN payment_method = 'QRIS' THEN total ELSE 0 END) as qris_total,
-               SUM(CASE WHEN payment_method IN ('Dana', 'GoPay', 'ShopeePay') THEN total ELSE 0 END) as transfer_total,
-               SUM(total) as shift_total,
-               COUNT(*) as total_transaksi
-             FROM transaksi 
-             WHERE shift_id = ? AND status = 'completed'`,
-            [shift.id]
-          );
-          return { ...shift, ...shiftTotals };
+          const shiftTotals = await prisma.transaksi.aggregate({
+            where: { shiftId: shift.id, status: 'completed' },
+            _sum: { total: true },
+            _count: true,
+          });
+          const shiftCash = await prisma.transaksi.aggregate({
+            where: { shiftId: shift.id, status: 'completed', phone: 'Cash' },
+            _sum: { total: true },
+          });
+          const shiftQris = await prisma.transaksi.aggregate({
+            where: { shiftId: shift.id, status: 'completed', phone: 'QRIS' },
+            _sum: { total: true },
+          });
+          const shiftTransfer = await prisma.transaksi.aggregate({
+            where: { shiftId: shift.id, status: 'completed', phone: { in: ['Dana', 'GoPay', 'ShopeePay'] } },
+            _sum: { total: true },
+          });
+
+          return {
+            ...shift,
+            cash_total: shiftCash._sum.total || 0,
+            qris_total: shiftQris._sum.total || 0,
+            transfer_total: shiftTransfer._sum.total || 0,
+            shift_total: shiftTotals._sum.total || 0,
+            total_transaksi: shiftTotals._count || 0,
+          };
         })
       );
 
-      return NextResponse.json({ 
+      return NextResponse.json({
         date: targetDate,
-        rekap: rekap || { cash_total: 0, qris_total: 0, transfer_total: 0, grand_total: 0, total_transaksi: 0 },
-        shifts: shiftBreakdown
+        rekap: {
+          cash_total: cashTotal._sum.total || 0,
+          qris_total: qrisTotal._sum.total || 0,
+          transfer_total: transferTotal._sum.total || 0,
+          grand_total: rekap._sum.total || 0,
+          total_transaksi: rekap._count || 0,
+        },
+        shifts: shiftBreakdown,
       });
     }
 

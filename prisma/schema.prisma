@@ -110,6 +110,7 @@ model Stock {
   stockMovement     StockMovement[]
   transaksiItems    TransaksiItem[]
   pembelianItems    PembelianItem[]
+  hargaStocks       HargaStock[]
 
   @@index([category, type])
   @@index([isActive])
@@ -210,4 +211,34 @@ model PembelianItem {
   stock     Stock     @relation(fields: [stockId], references: [id], onDelete: Restrict)
 
   @@map("pembelian_items")
+}
+
+model Harga {
+  id        Int      @id @default(autoincrement())
+  nama      String   @unique
+  harga     Int
+  satuan    String   @default("pcs")
+  isi       Int      @default(1)
+  tipe      String   @default("stock")
+  category  String   @default("produk")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  hargaStocks HargaStock[]
+
+  @@map("harga")
+}
+
+model HargaStock {
+  id       Int    @id @default(autoincrement())
+  hargaId  Int    @map("harga_id")
+  stockId  Int    @map("stock_id")
+  qty      Int
+
+  harga Harga @relation(fields: [hargaId], references: [id], onDelete: Cascade)
+  stock Stock @relation(fields: [stockId], references: [id], onDelete: Restrict)
+
+  @@unique([hargaId, stockId])
+  @@map("harga_stock")
 }

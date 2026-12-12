@@ -1,32 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb, initDb } from '@/lib/db/schema';
+import { prisma } from '@/lib/prisma';
 
 export async function GET() {
   try {
-    await initDb();
-    const db = await getDb();
+    const harga = await prisma.harga.findMany({
+      where: { isActive: true },
+      include: {
+        hargaStocks: {
+          include: {
+            stock: {
+              select: { name: true, unit: true, currentQty: true, type: true },
+            },
+          },
+        },
+      },
+      orderBy: { nama: 'asc' },
+    });
 
-    const harga = await db.all(`
-      SELECT h.*, s.name as stock_name, s.current_qty as stock_qty, s.type as stock_type
-      FROM harga h
-      LEFT JOIN stock s ON h.stock_id = s.id
-      WHERE h.is_active = 1
-      ORDER BY h.nama
-    `);
-
-    // Fetch stock mappings for each harga
-    const hargaWithStocks = await Promise.all(
-      harga.map(async (h) => {
-        const stocks = await db.all(
-          `SELECT hs.*, s.name as stock_name, s.unit as stock_unit, s.current_qty as stock_qty, s.type as stock_type
-           FROM harga_stock hs
-           JOIN stock s ON hs.stock_id = s.id
-           WHERE hs.harga_id = ?`,
-          [h.id]
-        );
-        return { ...h, stocks };
-      })
-    );
+    const hargaWithStocks = harga.map((h) => ({
+      ...h,
+      stocks: h.hargaStocks.map((hs) => ({
+        ...hs,
+        stock_name: hs.stock.name,
+        stock_unit: hs.stock.unit,
+        stock_qty: hs.stock.currentQty,
+        stock_type: hs.stock.type,
+      })),
+    }));
 
     return NextResponse.json({ data: hargaWithStocks });
   } catch (error) {
@@ -37,9 +37,6 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await initDb();
-    const db = await getDb();
-
     const body = await req.json();
     const { nama, harga, satuan, isi, tipe, category, stocks } = body;
 
@@ -47,30 +44,44 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields: nama, harga' }, { status: 400 });
     }
 
-    const result = await db.run(
-      `INSERT INTO harga (nama, harga, satuan, isi, tipe, category)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [nama, harga, satuan || 'pcs', isi || 1, tipe || 'stock', category || 'produk']
-    );
+    const newHarga = await prisma.harga.create({
+      data: {
+        nama,
+        harga,
+        satuan: satuan || 'pcs',
+        isi: isi || 1,
+        tipe: tipe || 'stock',
+        category: category || 'produk',
+        isActive: true,
+        hargaStocks: stocks && Array.isArray(stocks)
+          ? {
+              create: stocks
+                .filter((s: any) => s.stock_id && s.qty > 0)
+                .map((s: any) => ({
+                  stockId: s.stock_id,
+                  qty: s.qty,
+                })),
+            }
+          : undefined,
+      },
+      include: { hargaStocks: { include: { stock: true } } },
+    });
 
-    const newId = result.lastID;
+    const hargaWithStocks = {
+      ...newHarga,
+      stocks: newHarga.hargaStocks.map((hs) => ({
+        ...hs,
+        stock_name: hs.stock.name,
+        stock_unit: hs.stock.unit,
+        stock_qty: hs.stock.currentQty,
+        stock_type: hs.stock.type,
+      })),
+    };
 
-    // Insert stock mappings if provided
-    if (stocks && Array.isArray(stocks)) {
-      for (const stock of stocks) {
-        if (stock.stock_id && stock.qty > 0) {
-          await db.run(
-            "INSERT INTO harga_stock (harga_id, stock_id, qty) VALUES (?, ?, ?)",
-            [newId, stock.stock_id, stock.qty]
-          );
-        }
-      }
-    }
-
-    return NextResponse.json({ id: newId }, { status: 201 });
+    return NextResponse.json({ data: hargaWithStocks }, { status: 201 });
   } catch (error: unknown) {
     console.error('POST /api/harga error:', error);
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+    if (error instanceof Error && error.message.includes('Unique constraint failed')) {
       return NextResponse.json({ error: 'Price entry with this name already exists' }, { status: 409 });
     }
     return NextResponse.json({ error: 'Failed to create price entry' }, { status: 500 });
@@ -79,73 +90,68 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    await initDb();
-    const db = await getDb();
-
     const body = await req.json();
-    const { id, nama, harga, satuan, isi, tipe, stock_id, category, is_active } = body;
+    const { id, nama, harga, satuan, isi, tipe, category, is_active, stocks } = body;
 
     if (!id) {
       return NextResponse.json({ error: 'Missing required field: id' }, { status: 400 });
     }
 
-    const existing = await db.get('SELECT * FROM harga WHERE id = ?', [id]);
+    const existing = await prisma.harga.findUnique({ where: { id: Number(id) } });
     if (!existing) {
       return NextResponse.json({ error: 'Price entry not found' }, { status: 404 });
     }
 
-    const updates: string[] = [];
-    const params: any[] = [];
+    const updates: Record<string, any> = {};
 
-    if (nama !== undefined) {
-      updates.push('nama = ?');
-      params.push(nama);
-    }
-    if (harga !== undefined) {
-      updates.push('harga = ?');
-      params.push(harga);
-    }
-    if (satuan !== undefined) {
-      updates.push('satuan = ?');
-      params.push(satuan);
-    }
-    if (isi !== undefined) {
-      updates.push('isi = ?');
-      params.push(isi);
-    }
-    if (tipe !== undefined) {
-      updates.push('tipe = ?');
-      params.push(tipe);
-    }
-    if (stock_id !== undefined) {
-      updates.push('stock_id = ?');
-      params.push(stock_id);
-    }
-    if (category !== undefined) {
-      updates.push('category = ?');
-      params.push(category);
-    }
-    if (is_active !== undefined) {
-      updates.push('is_active = ?');
-      params.push(is_active);
-    }
+    if (nama !== undefined) updates.nama = nama;
+    if (harga !== undefined) updates.harga = harga;
+    if (satuan !== undefined) updates.satuan = satuan;
+    if (isi !== undefined) updates.isi = isi;
+    if (tipe !== undefined) updates.tipe = tipe;
+    if (category !== undefined) updates.category = category;
+    if (is_active !== undefined) updates.isActive = is_active;
 
-    if (updates.length === 0) {
+    if (Object.keys(updates).length === 0 && !stocks) {
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
     }
 
-    updates.push('updated_at = CURRENT_TIMESTAMP');
-    params.push(id);
+    const updatedHarga = await prisma.harga.update({
+      where: { id: Number(id) },
+      data: {
+        ...updates,
+        ...(stocks && Array.isArray(stocks)
+          ? {
+              hargaStocks: {
+                deleteMany: {},
+                create: stocks
+                  .filter((s: any) => s.stock_id && s.qty > 0)
+                  .map((s: any) => ({
+                    stockId: s.stock_id,
+                    qty: s.qty,
+                  })),
+              },
+            }
+          : {}),
+      },
+      include: { hargaStocks: { include: { stock: true } } },
+    });
 
-    await db.run(
-      `UPDATE harga SET ${updates.join(', ')} WHERE id = ?`,
-      params
-    );
+    const hargaWithStocks = {
+      ...updatedHarga,
+      stocks: updatedHarga.hargaStocks.map((hs) => ({
+        ...hs,
+        stock_name: hs.stock.name,
+        stock_unit: hs.stock.unit,
+        stock_qty: hs.stock.currentQty,
+        stock_type: hs.stock.type,
+      })),
+    };
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ data: hargaWithStocks });
   } catch (error: unknown) {
     console.error('PATCH /api/harga error:', error);
-    if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+    if (error instanceof Error && error.message.includes('Unique constraint failed')) {
       return NextResponse.json({ error: 'Price entry with this name already exists' }, { status: 409 });
     }
     return NextResponse.json({ error: 'Failed to update price entry' }, { status: 500 });
