@@ -35,7 +35,22 @@ export function useStock(intervalMs = 30000): UseStockResult {
       const res = await fetch("/api/stock");
       if (!res.ok) throw new Error("Failed to fetch");
       const json = await res.json();
-      setData(json.data || []);
+      const transformed = (json.data || []).map((item: any) => ({
+        id: item.id,
+        name: item.name,
+        category: item.category,
+        type: item.type,
+        unit: item.unit,
+        current_qty: item.currentQty ?? item.current_qty ?? 0,
+        initial_qty: item.initialQty ?? item.initial_qty ?? 0,
+        min_qty: item.minQty ?? item.min_qty ?? 0,
+        harga_beli: item.hargaBeli ?? item.harga_beli ?? 0,
+        harga_jual: item.hargaJual ?? item.harga_jual ?? 0,
+        is_active: item.isActive ?? item.is_active ?? 1,
+        created_at: item.createdAt ?? item.created_at ?? '',
+        updated_at: item.updatedAt ?? item.updated_at ?? '',
+      }));
+      setData(transformed);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unknown error");
