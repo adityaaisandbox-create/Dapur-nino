@@ -197,7 +197,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required field: id' }, { status: 400 });
     }
 
-    await deleteTransaksi(id);
+    await deleteTransaksi(parseInt(id, 10));
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('DELETE /api/penjualan error:', error);

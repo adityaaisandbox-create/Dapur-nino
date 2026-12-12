@@ -7,11 +7,10 @@ const revalidatePath = (() => {
   // Check if we're in a Next.js context by checking for NEXT_RUNTIME env
   if (process.env.NEXT_RUNTIME) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { revalidatePath: nextRevalidatePath } = require('next/cache');
       return nextRevalidatePath;
     } catch {
-      return () => {};
+      return () => {}; // no-op for testing/standalone
     }
   }
   return () => {}; // no-op for testing/standalone
@@ -197,7 +196,7 @@ export async function createTransaksi(data: CreateTransaksiData) {
  * Handles status changes: completed ↔ cancelled/refunded
  */
 export async function updateTransaksi(
-  id: string,
+  id: number,
   data: Partial<CreateTransaksiData> & { status?: TransaksiStatus }
 ) {
   const existing = await prisma.transaksi.findUnique({
